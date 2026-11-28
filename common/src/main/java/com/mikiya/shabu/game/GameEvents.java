@@ -146,6 +146,12 @@ public final class GameEvents {
         }
 
         @Override
+        public double messChanceMultiplier(CustomerVillager v) {
+            GameSession s = session(v);
+            return s != null && !s.isFinished() ? s.events().messMultiplier() : 1.0;
+        }
+
+        @Override
         public boolean isSeatFree(ServerLevel level, BlockPos seat) {
             GameSession s = level.getServer() == null ? null : GameManager.get(level.getServer()).session();
             return s == null || s.isFinished() || s.isSeatFree(seat);

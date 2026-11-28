@@ -98,6 +98,8 @@ public final class SelfTest {
     private int tablesCycled;
     private int vanished;
     private int exceptions;
+    private int combosLost;
+    private int eventLines;
 
     public SelfTest(MinecraftServer server) {
         this.server = server;
@@ -156,8 +158,8 @@ public final class SelfTest {
         for (TableRuntime t : session.tables()) {
             lastStates.put(t.number(), t.state());
         }
-        LOGGER.info(P + "START tables={} duration={}s stay={}s restaurantBuilt={} buildMillis={}",
-                session.tables().size(), seconds, session.stayTicks() / 20, built, buildMillis);
+        LOGGER.info(P + "START tables={} duration={}s stay={}s shift={} restaurantBuilt={} buildMillis={}",
+                session.tables().size(), seconds, session.stayTicks() / 20, session.shift(), built, buildMillis);
     }
 
     // ------------------------------------------------------------------ logging helpers
@@ -191,7 +193,7 @@ public final class SelfTest {
     void onGroupQueued(CustomerGroup g, int size) {
         groupsQueued++;
         villagersSpawned += size;
-        log("group queued size={} wants={}/{} queue={}", size, g.desiredTier(), g.desiredSoup(),
+        log("group queued{} size={} wants={}/{} queue={}", g.isVip() ? " (VIP)" : "", size, g.desiredTier(), g.desiredSoup(),
                 session == null ? 0 : session.hostQueue().size());
     }
 
@@ -299,6 +301,20 @@ public final class SelfTest {
         log("WARN member vanished table={} villager={}", t.number(), shortId(id));
     }
 
+    void onComboLost(String why, int streak) {
+        combosLost++;
+        log("COMBO LOST ({}) after a streak of {}", why, streak);
+    }
+
+    void onTipMultipliers(int rawTip, boolean vip, int comboMult) {
+        log("tip multipliers raw={} vip={} combo=x{}", rawTip, vip, comboMult);
+    }
+
+    void onEvent(String msg) {
+        eventLines++;
+        log("EVENT {}", msg);
+    }
+
     void noteException(RuntimeException e) {
         exceptions++;
         LOGGER.error(P + "EXCEPTION caught in game loop: {}", e.toString(), e);
@@ -329,6 +345,15 @@ public final class SelfTest {
                 groupsQueued, groupsSeatedHost, groupsWalkedOut, slipsRungIn, k.dishesCooked(), dishesReady,
                 k.plateStalls(), k.stallTicks() / 20, s.deliveries(), deliveriesFailed, platesBussed,
                 k.platesWashed(), k.cleanPlates(), s.platesLost(), s.dishesLost(), s.hostQueue().size());
+        ShiftType shiftType = s.shift();
+        int[] th = StarRating.thresholds(s.tables().size(), s.participantCount(), shiftType);
+        LOGGER.info(P + "SHIFT shift={} stars={} totalTips={} baseTipsNoCombo={} bonusTips={} comboMax=x{} streakMax={} "
+                        + "combosLost={} thresholds={} (1-4 stars) tipsPerTableMeasured={} arrivalScale={}",
+                shiftType, s.stars(), s.totalTips(), s.baseTips(), s.bonusTips(), s.maxComboMultiplier(),
+                s.maxComboStreak(), combosLost, java.util.Arrays.toString(th),
+                String.format("%.1f", s.totalTips() / (double) Math.max(1, s.tables().size())),
+                String.format("%.2f", s.arrivalRateScale()));
+        LOGGER.info(P + "EVENTS {}", s.events().summary());
         LOGGER.info(P + "SUMMARY {} groupsQueued={} villagersSpawned={} lostSpawned={} seatedWalked={} "
                         + "seatedUshered={} seatedFallback={} orders={} requests={} requestUnits={} "
                         + "requestsFilled={} errands={} errandsArrived={} messesCreated={} messesCleaned={} "
@@ -351,6 +376,16 @@ public final class SelfTest {
             var b = bounds.inflate(4.0);
             int customers = level.getEntitiesOfClass(CustomerVillager.class, b).size();
             int seats = level.getEntitiesOfClass(com.mikiya.shabu.entity.SeatEntity.class, b).size();
+            int chefs = 0;
+            int inspectors = 0;
+            for (com.mikiya.shabu.entity.ChefVillager c : level.getEntitiesOfClass(
+                    com.mikiya.shabu.entity.ChefVillager.class, b.inflate(40.0))) {
+                if (c.isInspector()) {
+                    inspectors++;
+                } else {
+                    chefs++;
+                }
+            }
             int messes = 0;
             for (int x = (int) Math.floor(b.minX); x <= (int) Math.floor(b.maxX); x++) {
                 for (int z = (int) Math.floor(b.minZ); z <= (int) Math.floor(b.maxZ); z++) {
@@ -372,9 +407,9 @@ public final class SelfTest {
                 }
             }
             LOGGER.info(P + "END-CHECK remainingCustomers={} remainingSeatEntities={} remainingMessBlocks={} "
-                            + "remainingCounterItems={} {}",
-                    customers, seats, messes, counterItems,
-                    customers + seats + messes + counterItems == 0 ? "OK" : "LEFTOVERS");
+                            + "remainingCounterItems={} remainingChefs={} remainingInspectors={} {}",
+                    customers, seats, messes, counterItems, chefs, inspectors,
+                    customers + seats + messes + counterItems + chefs + inspectors == 0 ? "OK" : "LEFTOVERS");
         } catch (RuntimeException e) {
             noteException(e);
         }
@@ -518,7 +553,8 @@ public final class SelfTest {
     private void autoCleanMesses(GameSession s, long now) {
         ServerLevel level = s.level();
         for (Map.Entry<BlockPos, Long> e : new ArrayList<>(s.messes().entrySet())) {
-            if (now - e.getValue() >= MESS_DELAY) {
+            boolean nearInspector = s.events().nearInspector(e.getKey());
+            if (now - e.getValue() >= (nearInspector ? 30 : MESS_DELAY)) {
                 breakMess(s, level, e.getKey());
             }
         }

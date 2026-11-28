@@ -24,7 +24,7 @@ public class ChefRenderer extends MobRenderer<ChefVillager, VillagerModel<ChefVi
             public void render(PoseStack poseStack, MultiBufferSource buffer, int packedLight, ChefVillager entity,
                                float limbSwing, float limbSwingAmount, float partialTick, float ageInTicks,
                                float netHeadYaw, float headPitch) {
-                if (!entity.isInvisible()) {
+                if (!entity.isInvisible() && !entity.isInspector()) {
                     renderColoredCutoutModel(getParentModel(), OVERLAY, poseStack, buffer, packedLight, entity, 1F, 1F, 1F);
                 }
             }

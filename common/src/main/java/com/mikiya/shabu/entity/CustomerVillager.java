@@ -87,6 +87,7 @@ public class CustomerVillager extends PathfinderMob {
     private int legTicks;
     private int stuckTicks;
     private int spillAtTick = -1;
+    private boolean vip;
     private int leaveTicks;
     private int escortMissing;
     private int wrongCooldown;
@@ -163,7 +164,17 @@ public class CustomerVillager extends PathfinderMob {
     }
 
     public double messChanceMultiplier() {
-        return isUpset() ? CustomerTuning.UPSET_MULTIPLIER : 1.0;
+        return (isUpset() ? CustomerTuning.UPSET_MULTIPLIER : 1.0) * CustomerHooks.get().messChanceMultiplier(this);
+    }
+
+    /** VIP guests get a gold name tag ("VIP · Table N"). */
+    public void setVip(boolean vip) {
+        this.vip = vip;
+        updateName();
+    }
+
+    public boolean isVip() {
+        return vip;
     }
 
     public void setUpset(boolean upset) {
@@ -871,6 +882,12 @@ public class CustomerVillager extends PathfinderMob {
     }
 
     private void updateName() {
+        if (vip) {
+            setCustomName(Component.literal(tableNumber() <= 0 ? "VIP · Waiting for a table"
+                    : "VIP · Table " + tableNumber()).withStyle(isUpset() ? ChatFormatting.RED : ChatFormatting.GOLD,
+                    ChatFormatting.BOLD));
+            return;
+        }
         if (tableNumber() <= 0) {
             setCustomName(Component.literal("Waiting for a table").withStyle(ChatFormatting.AQUA));
             return;

@@ -43,6 +43,27 @@ public enum ShiftType {
         return ordinal >= 0 && ordinal < v.length ? v[ordinal] : DEFAULT;
     }
 
+    /** Parses lunch / dinner / weekend (also the enum name or display name, case-insensitive); null if unknown. */
+    public static ShiftType parse(String text) {
+        if (text == null) {
+            return null;
+        }
+        String t = text.toLowerCase(java.util.Locale.ROOT).replace(' ', '_');
+        if (t.startsWith("lunch")) {
+            return LUNCH;
+        } else if (t.startsWith("dinner")) {
+            return DINNER_RUSH;
+        } else if (t.startsWith("weekend")) {
+            return WEEKEND_MADNESS;
+        }
+        return null;
+    }
+
+    /** Arrival rate multiplier relative to the baseline spacing of 90 ticks (GameTuning.ARRIVAL_FAST). */
+    public double arrivalScale() {
+        return 90.0 / ((arrivalMinTicks + arrivalMaxTicks) / 2.0);
+    }
+
     public ShiftType next() {
         return values()[(ordinal() + 1) % values().length];
     }

@@ -16,6 +16,9 @@ public class Leaderboard {
     public static final String CAT_DISHES_RUN = "most_dishes_run";
     public static final String CAT_TABLES_SEATED = "most_tables_seated";
     public static final String CAT_PLATES_BUSSED = "most_plates_bussed";
+    /** Prefixes of the per-shift team records (suffix: lower case ShiftType name). */
+    public static final String CAT_BEST_STARS = "best_stars_";
+    public static final String CAT_BEST_SCORE = "best_score_";
 
     public record Entry(UUID player, String name, double value) {
     }

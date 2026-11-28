@@ -34,6 +34,8 @@ public class GameManager {
 
     @Nullable
     private GameSession session;
+    /** The shift last chosen at the Time Clock / by command (default for the next start). */
+    private ShiftType selectedShift = ShiftType.DEFAULT;
     private final WeakReference<MinecraftServer> server;
     private int tickCounter;
 
@@ -43,6 +45,14 @@ public class GameManager {
 
     public static synchronized GameManager get(MinecraftServer server) {
         return INSTANCES.computeIfAbsent(server, GameManager::new);
+    }
+
+    public ShiftType selectedShift() {
+        return selectedShift;
+    }
+
+    public void setSelectedShift(ShiftType shift) {
+        this.selectedShift = shift;
     }
 
     public boolean isRunning() {
@@ -97,6 +107,7 @@ public class GameManager {
             MinecraftServer srv = server.get();
             if (srv != null && layout() != null) {
                 discardStrayCustomers(srv.overworld(), v -> false);
+                discardStrayChefs(srv.overworld(), List.of(), null);
             }
         }
     }
@@ -135,7 +146,7 @@ public class GameManager {
 
     /** @return null on success, otherwise the reason it could not start */
     @Nullable
-    public String tryStart(ServerPlayer issuer, @Nullable Integer tablesArg) {
+    public String tryStart(ServerPlayer issuer, @Nullable ShiftType shift) {
         MinecraftServer srv = server.get();
         if (srv == null) {
             return "Server not available.";
@@ -160,11 +171,9 @@ public class GameManager {
             }
         }
         cleanupRestaurant(srv, layout);
-        session = new GameSession(srv, layout, players);
-        if (tablesArg != null && tablesArg != layout.tables().size()) {
-            issuer.displayClientMessage(Component.literal("Note: the table count is fixed when the restaurant is built ("
-                    + layout.tables().size() + " tables); ignoring " + tablesArg + "."), false);
-        }
+        ShiftType chosen = shift == null ? selectedShift : shift;
+        selectedShift = chosen;
+        session = new GameSession(srv, layout, players, GameTuning.DURATION_TICKS, chosen);
         return null;
     }
 
@@ -175,7 +184,7 @@ public class GameManager {
      * @return null on success, otherwise the reason it could not start
      */
     @Nullable
-    public String startSelfTest(int tables, int seconds) {
+    public String startSelfTest(int tables, int seconds, ShiftType shift) {
         MinecraftServer srv = server.get();
         if (srv == null) {
             return "Server not available.";
@@ -194,7 +203,7 @@ public class GameManager {
         }
         test.forceLoad(layout);
         cleanupRestaurant(srv, layout);
-        session = new GameSession(srv, layout, List.of(), seconds * 20);
+        session = new GameSession(srv, layout, List.of(), seconds * 20, shift);
         session.enableDebug(test);
         test.started(session, seconds);
         return null;
@@ -233,6 +242,10 @@ public class GameManager {
 
     public void startGame(ServerPlayer player) {
         report(player, tryStart(player, null));
+    }
+
+    public void startGame(ServerPlayer player, ShiftType shift) {
+        report(player, tryStart(player, shift));
     }
 
     public void stopGame(ServerPlayer player) {
@@ -283,10 +296,29 @@ public class GameManager {
         for (Cat c : List.of(new Cat(Leaderboard.CAT_MESSES, "Most messes cleaned"),
                 new Cat(Leaderboard.CAT_USHER, "Fastest usher"),
                 new Cat(Leaderboard.CAT_DELIVERY, "Fastest food runner"),
-                new Cat(Leaderboard.CAT_TIPS, "Most tips per table"))) {
+                new Cat(Leaderboard.CAT_TIPS, "Most tips per table"),
+                new Cat(Leaderboard.CAT_DISHES_RUN, "Most dishes run"),
+                new Cat(Leaderboard.CAT_TABLES_SEATED, "Most tables seated"),
+                new Cat(Leaderboard.CAT_PLATES_BUSSED, "Most plates bussed"))) {
             Double v = data.getRecord(c.key());
             lines.add(Component.literal(c.label() + ": " + (v == null ? "-" : String.format("%.1f", v) + " by "
                     + data.getHolder(c.key()) + " (" + data.getDate(c.key()) + ")")));
+        }
+        lines.add(Component.literal("== Best shifts ==").withStyle(net.minecraft.ChatFormatting.GOLD));
+        for (ShiftType shift : ShiftType.values()) {
+            String key = shift.name().toLowerCase(java.util.Locale.ROOT);
+            Double st = data.getRecord(Leaderboard.CAT_BEST_STARS + key);
+            Double sc = data.getRecord(Leaderboard.CAT_BEST_SCORE + key);
+            net.minecraft.network.chat.MutableComponent line = Component.literal(shift.displayName + ": ");
+            if (st == null) {
+                line.append("-");
+            } else {
+                line.append(GameSession.starsComponent((int) Math.round(st))).append(Component.literal(" · best score "
+                        + (sc == null ? "-" : String.valueOf((int) Math.round(sc))) + " by "
+                        + data.getHolder(Leaderboard.CAT_BEST_STARS + key) + " (" + data.getDate(
+                        Leaderboard.CAT_BEST_STARS + key) + ")"));
+            }
+            lines.add(line);
         }
         return lines;
     }
@@ -316,6 +348,10 @@ public class GameManager {
             }
             for (SeatEntity s : level.getEntitiesOfClass(SeatEntity.class, bounds.inflate(48.0))) {
                 s.discard();
+            }
+            for (com.mikiya.shabu.entity.ChefVillager c : level.getEntitiesOfClass(
+                    com.mikiya.shabu.entity.ChefVillager.class, bounds.inflate(48.0))) {
+                c.discard();
             }
             removeMesses(level, bounds);
         }
@@ -387,6 +423,20 @@ public class GameManager {
                     }
                 }
             }
+        }
+    }
+
+    /** Discards loaded chefs / inspectors that are not one of the session's own. */
+    public static void discardStrayChefs(ServerLevel level, List<UUID> chefs, @Nullable UUID inspector) {
+        List<com.mikiya.shabu.entity.ChefVillager> strays = new ArrayList<>();
+        for (com.mikiya.shabu.entity.ChefVillager c : level.getEntities(
+                EntityTypeTest.forClass(com.mikiya.shabu.entity.ChefVillager.class), e -> true)) {
+            if (!chefs.contains(c.getUUID()) && !c.getUUID().equals(inspector)) {
+                strays.add(c);
+            }
+        }
+        for (com.mikiya.shabu.entity.ChefVillager c : strays) {
+            c.discard();
         }
     }
 

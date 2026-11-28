@@ -2,6 +2,7 @@ package com.mikiya.shabu.command;
 
 import com.mikiya.shabu.game.GameManager;
 import com.mikiya.shabu.game.SelfTest;
+import com.mikiya.shabu.game.ShiftType;
 import com.mikiya.shabu.structure.RestaurantGenerator;
 import com.mikiya.shabu.structure.RestaurantService;
 import com.mojang.brigadier.CommandDispatcher;
@@ -68,16 +69,22 @@ public final class ShabuCommand {
                                                 })))))
                 .then(Commands.literal("selftest").requires(src -> src.hasPermission(2))
                         .executes(ctx -> selftest(ctx.getSource(), RestaurantGenerator.MIN_TABLES,
-                                SelfTest.DEFAULT_SECONDS))
+                                SelfTest.DEFAULT_SECONDS, ShiftType.DEFAULT))
                         .then(Commands.argument("tables", IntegerArgumentType.integer(
                                         RestaurantGenerator.MIN_TABLES, RestaurantGenerator.MAX_TABLES))
                                 .executes(ctx -> selftest(ctx.getSource(),
-                                        IntegerArgumentType.getInteger(ctx, "tables"), SelfTest.DEFAULT_SECONDS))
+                                        IntegerArgumentType.getInteger(ctx, "tables"), SelfTest.DEFAULT_SECONDS,
+                                        ShiftType.DEFAULT))
                                 .then(Commands.argument("durationSeconds", IntegerArgumentType.integer(
                                                 SelfTest.MIN_SECONDS, SelfTest.MAX_SECONDS))
                                         .executes(ctx -> selftest(ctx.getSource(),
                                                 IntegerArgumentType.getInteger(ctx, "tables"),
-                                                IntegerArgumentType.getInteger(ctx, "durationSeconds"))))))
+                                                IntegerArgumentType.getInteger(ctx, "durationSeconds"),
+                                                ShiftType.DEFAULT))
+                                        .then(shiftArg().executes(ctx -> selftest(ctx.getSource(),
+                                                IntegerArgumentType.getInteger(ctx, "tables"),
+                                                IntegerArgumentType.getInteger(ctx, "durationSeconds"),
+                                                parseShift(ctx.getSource(), StringArgumentType.getString(ctx, "shift"))))))))
                 .then(Commands.literal("demolish").requires(src -> src.hasPermission(2))
                         .executes(ctx -> {
                             String error = RestaurantService.demolish(ctx.getSource().getServer());
@@ -90,8 +97,10 @@ public final class ShabuCommand {
                         }))
                 .then(Commands.literal("start")
                         .executes(ctx -> start(ctx.getSource(), null))
-                        .then(Commands.argument("tables", IntegerArgumentType.integer(1, 200))
-                                .executes(ctx -> start(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "tables")))))
+                        .then(shiftArg().executes(ctx -> {
+                            ShiftType shift = parseShift(ctx.getSource(), StringArgumentType.getString(ctx, "shift"));
+                            return shift == null ? 0 : start(ctx.getSource(), shift);
+                        })))
                 .then(Commands.literal("stop").executes(ctx -> {
                     CommandSourceStack src = ctx.getSource();
                     String error = GameManager.get(src.getServer()).tryStop(src.getPlayer(), src.hasPermission(2));
@@ -116,15 +125,32 @@ public final class ShabuCommand {
                 })));
     }
 
-    private static int selftest(CommandSourceStack src, int tables, int seconds) {
-        String error = GameManager.get(src.getServer()).startSelfTest(tables, seconds);
-        return result(src, error, "Self-test started (" + seconds + " s). Watch the log for [selftest] lines; "
-                + "stop early with /shabu stop.");
+    private static com.mojang.brigadier.builder.RequiredArgumentBuilder<CommandSourceStack, String> shiftArg() {
+        return Commands.argument("shift", StringArgumentType.word()).suggests(
+                (c, b) -> SharedSuggestionProvider.suggest(new String[]{"lunch", "dinner", "weekend"}, b));
     }
 
-    private static int start(CommandSourceStack src, Integer tables) throws CommandSyntaxException {
+    /** @return the shift, or null (after a failure message) when the word is unknown */
+    private static ShiftType parseShift(CommandSourceStack src, String word) {
+        ShiftType shift = ShiftType.parse(word);
+        if (shift == null) {
+            src.sendFailure(Component.literal("Unknown shift '" + word + "' (lunch, dinner or weekend)"));
+        }
+        return shift;
+    }
+
+    private static int selftest(CommandSourceStack src, int tables, int seconds, ShiftType shift) {
+        if (shift == null) {
+            return 0;
+        }
+        String error = GameManager.get(src.getServer()).startSelfTest(tables, seconds, shift);
+        return result(src, error, "Self-test started (" + seconds + " s, " + shift.displayName
+                + "). Watch the log for [selftest] lines; stop early with /shabu stop.");
+    }
+
+    private static int start(CommandSourceStack src, ShiftType shift) throws CommandSyntaxException {
         ServerPlayer player = src.getPlayerOrException();
-        String error = GameManager.get(src.getServer()).tryStart(player, tables);
+        String error = GameManager.get(src.getServer()).tryStart(player, shift);
         return result(src, error, "Game starting!");
     }
 

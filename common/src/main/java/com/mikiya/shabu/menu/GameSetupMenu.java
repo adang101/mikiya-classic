@@ -33,12 +33,16 @@ public class GameSetupMenu extends ChestMenu {
     private static final int ACTION_C = 24;
     private static final int LEADERBOARD = 26;
     private static final int STATUS = 4;
+    private static final int SHIFT_LUNCH = 11;
+    private static final int SHIFT_DINNER = 13;
+    private static final int SHIFT_WEEKEND = 15;
 
     private static final int DEFAULT_TABLES = 35;
 
     private final Container container;
     private final Mode mode;
     private int tables = DEFAULT_TABLES;
+    private com.mikiya.shabu.game.ShiftType shift = com.mikiya.shabu.game.ShiftType.DEFAULT;
     @Nullable
     private final ServerPlayer player;
 
@@ -47,6 +51,9 @@ public class GameSetupMenu extends ChestMenu {
         this.container = container;
         this.mode = mode;
         this.player = inventory.player instanceof ServerPlayer sp ? sp : null;
+        if (this.player != null && this.player.getServer() != null) {
+            this.shift = GameManager.get(this.player.getServer()).selectedShift();
+        }
         refresh();
     }
 
@@ -82,6 +89,12 @@ public class GameSetupMenu extends ChestMenu {
         return icon(Items.CLOCK, String.format("%02d:%02d left - tips %d", sec / 60, sec % 60, s.totalTips()));
     }
 
+    private ItemStack shiftIcon(com.mikiya.shabu.game.ShiftType type, net.minecraft.world.item.Item item, String lore) {
+        boolean selected = type == shift;
+        return MenuIcons.icon(item, (selected ? "> " : "") + type.displayName + " shift", selected, lore,
+                selected ? "Selected - press Start" : "Click to select");
+    }
+
     private void refresh() {
         container.clearContent();
         if (mode == Mode.BUILD) {
@@ -97,6 +110,12 @@ public class GameSetupMenu extends ChestMenu {
             boolean running = running();
             container.setItem(STATUS, statusIcon());
             if (!running) {
+                container.setItem(SHIFT_LUNCH, shiftIcon(com.mikiya.shabu.game.ShiftType.LUNCH, Items.BREAD,
+                        "Relaxed: slow arrivals, long patience, no events"));
+                container.setItem(SHIFT_DINNER, shiftIcon(com.mikiya.shabu.game.ShiftType.DINNER_RUSH,
+                        Items.COOKED_BEEF, "Normal: steady arrivals, 1-2 rush waves"));
+                container.setItem(SHIFT_WEEKEND, shiftIcon(com.mikiya.shabu.game.ShiftType.WEEKEND_MADNESS,
+                        Items.FIREWORK_ROCKET, "Hard: fast, short patience, VIPs, birthday, inspector, spill storms"));
                 container.setItem(ACTION_A, icon(Items.LIME_CONCRETE, "Start (everyone in the break room plays)"));
             }
             container.setItem(ACTION_B, icon(Items.RED_CONCRETE, "End early"));
@@ -140,9 +159,15 @@ public class GameSetupMenu extends ChestMenu {
                     }
                     return;
                 }
-                if (slotId == ACTION_A && !manager.isRunning()) {
+                if (!manager.isRunning() && (slotId == SHIFT_LUNCH || slotId == SHIFT_DINNER
+                        || slotId == SHIFT_WEEKEND)) {
+                    shift = slotId == SHIFT_LUNCH ? com.mikiya.shabu.game.ShiftType.LUNCH
+                            : slotId == SHIFT_DINNER ? com.mikiya.shabu.game.ShiftType.DINNER_RUSH
+                            : com.mikiya.shabu.game.ShiftType.WEEKEND_MADNESS;
+                    manager.setSelectedShift(shift);
+                } else if (slotId == ACTION_A && !manager.isRunning()) {
                     sp.closeContainer();
-                    manager.startGame(sp);
+                    manager.startGame(sp, shift);
                     return;
                 } else if (slotId == ACTION_B) {
                     sp.closeContainer();

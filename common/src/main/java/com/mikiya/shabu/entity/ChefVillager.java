@@ -29,6 +29,9 @@ public class ChefVillager extends PathfinderMob {
     private static final EntityDataAccessor<Boolean> COOKING =
             SynchedEntityData.defineId(ChefVillager.class, EntityDataSerializers.BOOLEAN);
 
+    private static final EntityDataAccessor<Boolean> INSPECTOR =
+            SynchedEntityData.defineId(ChefVillager.class, EntityDataSerializers.BOOLEAN);
+
     @Nullable
     private AABB workArea;
 
@@ -48,6 +51,7 @@ public class ChefVillager extends PathfinderMob {
     protected void defineSynchedData() {
         super.defineSynchedData();
         entityData.define(COOKING, false);
+        entityData.define(INSPECTOR, false);
     }
 
     @Override
@@ -67,6 +71,15 @@ public class ChefVillager extends PathfinderMob {
 
     public void setCooking(boolean cooking) {
         entityData.set(COOKING, cooking);
+    }
+
+    /** The health inspector event reuses this entity: no chef overlay, "Inspector" name tag, wanders the dining hall. */
+    public void setInspector(boolean inspector) {
+        entityData.set(INSPECTOR, inspector);
+    }
+
+    public boolean isInspector() {
+        return entityData.get(INSPECTOR);
     }
 
     public boolean isCooking() {
@@ -127,6 +140,7 @@ public class ChefVillager extends PathfinderMob {
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
         tag.putBoolean("Cooking", isCooking());
+        tag.putBoolean("Inspector", isInspector());
         if (workArea != null) {
             tag.putDouble("WaMinX", workArea.minX);
             tag.putDouble("WaMinY", workArea.minY);
@@ -141,6 +155,7 @@ public class ChefVillager extends PathfinderMob {
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
         setCooking(tag.getBoolean("Cooking"));
+        setInspector(tag.getBoolean("Inspector"));
         if (tag.contains("WaMinX")) {
             workArea = new AABB(tag.getDouble("WaMinX"), tag.getDouble("WaMinY"), tag.getDouble("WaMinZ"),
                     tag.getDouble("WaMaxX"), tag.getDouble("WaMaxY"), tag.getDouble("WaMaxZ"));
@@ -182,7 +197,7 @@ public class ChefVillager extends PathfinderMob {
             double z = a.minZ + random.nextDouble() * (a.maxZ - a.minZ);
             BlockPos p = BlockPos.containing(x, a.minY, z);
             getNavigation().moveTo(p.getX() + 0.5, p.getY(), p.getZ() + 0.5, 0.8);
-            cooldown = 40 + random.nextInt(100);
+            cooldown = isInspector() ? 10 + random.nextInt(30) : 40 + random.nextInt(100);
         }
 
         @Override

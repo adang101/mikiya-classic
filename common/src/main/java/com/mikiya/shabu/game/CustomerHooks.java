@@ -31,6 +31,11 @@ public final class CustomerHooks {
         default void onLeft(CustomerVillager v) {
         }
 
+        /** Multiplier on the chance that an errand walk drops a mess (spill storm event). */
+        default double messChanceMultiplier(CustomerVillager v) {
+            return 1.0;
+        }
+
         default boolean isSeatFree(ServerLevel level, BlockPos seat) {
             return true;
         }

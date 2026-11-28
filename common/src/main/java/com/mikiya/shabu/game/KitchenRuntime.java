@@ -99,6 +99,23 @@ public final class KitchenRuntime {
         return queue.size() + cooking.size() + ready.size();
     }
 
+    /** True while a dish for the table waits in the cook queue, is cooking or waits for a free pass counter. */
+    public boolean isCookingFor(int table) {
+        for (Job j : queue) {
+            if (j.table == table) {
+                return true;
+            }
+        }
+        for (List<Job> list : List.of(cooking, ready)) {
+            for (Job j : list) {
+                if (j.table == table) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     public int dishesCooked() {
         return dishesCooked;
     }
