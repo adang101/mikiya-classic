@@ -1,0 +1,133 @@
+# Mikiya Classic — Shabu Rush (design spec)
+
+An Overcooked-style 20-minute co-op mini-game for **Minecraft 1.20.1** that runs on **Fabric, Forge and NeoForge**.
+Players are waiters in an all-you-can-eat shabu restaurant. AI villagers are the customers.
+
+This document is the source of truth for every contributor/agent. Keep code consistent with it; if you must deviate, update this file.
+
+---
+
+## 1. Tech stack
+
+| Item | Choice |
+|---|---|
+| Build | Architectury Loom + Architectury Plugin, Gradle wrapper, Java 17 target |
+| Modules | `common` (all game logic), `fabric`, `forge`, `neoforge` (thin entrypoints only) |
+| Shared API | **Architectury API** (registries `DeferredRegister`, `EntityRendererRegistry`, `CommandRegistrationEvent`, `TickEvent`, `LifecycleEvent`, `EntityEvent`, `BlockEvent`, `InteractionEvent`) |
+| NeoForge 1.20.1 | NeoForge 1.20.1 is `net.neoforged:forge:1.20.1-47.1.x` (a Forge fork). The `neoforge` module builds against it with the Forge platform of Architectury Loom and its own `mods.toml`. |
+| Mod id | `mikiya` · package `com.mikiya.shabu` |
+
+**Rule: no loader-specific code outside `fabric/`, `forge/`, `neoforge/`.** Platform modules only call `MikiyaShabu.init()` (common) and `MikiyaShabuClient.init()` (client).
+
+**Avoid custom networking.** GUIs are server-side "chest menus": a `ChestMenu` subclass using vanilla `MenuType.GENERIC_9x3`/`9x6`, filled with icon `ItemStack`s, clicks handled server-side in `clicked(...)`. That renders with the vanilla screen on every loader with no packets. Floating labels use vanilla `Display.TextDisplay` entities, and villager table numbers use the vanilla custom name tag.
+
+## 2. Package layout (`common/src/main/java/com/mikiya/shabu/`)
+
+```
+MikiyaShabu.java            init(): registries, events, commands
+MikiyaShabuClient.java      client init: entity renderers
+registry/  ModBlocks, ModItems, ModBlockEntities, ModEntities, ModCreativeTab, ModSounds(optional)
+block/     building + gameplay blocks (see §4)
+block/entity/  HotPotBlockEntity, TableBlockEntity, StationBlockEntity, BarBlockEntity
+item/      RestaurantDeedItem, MopItem, FoodItem(s)
+entity/    CustomerVillager, SeatEntity, ai/ goals
+client/    CustomerRenderer, LostMarkerLayer
+structure/ RestaurantGenerator, RestaurantLayout, TableInfo
+game/      GameManager (per-server singleton), GameSession, CustomerGroup, TableState,
+           Order, MenuTier, SoupBase, Satisfaction, Leaderboard, LeaderboardSavedData
+menu/      MenuSelectMenu (tier+soup), GameSetupMenu (table count, start/stop/restart)
+command/   ShabuCommand
+```
+
+## 3. Crafting / building flow
+
+1. Players craft the **building blocks** from vanilla materials (recipes in `data/mikiya/recipes`):
+   - `shabu_wall` (black) ← black concrete + coal
+   - `cherry_accent` ← cherry planks + red dye
+   - `red_seat` ← red wool + any slab
+   - `gold_trim` ← gold ingot + black concrete
+   - `white_tile` ← white concrete + quartz
+   - `iron_hot_pot` ← iron ingots + cauldron
+2. **Restaurant Deed** (`restaurant_deed`) is shaped-crafted from all six: wall, cherry, seat, gold, tile, pot (+ center: paper).
+3. Right-click the deed on the ground → opens `GameSetupMenu` in "build" mode → choose table count **25–45** (steps of 5, or ±1 buttons) → **Build**. `RestaurantGenerator` builds the restaurant in front of the player (facing direction) and consumes the deed. Building can take a few ticks; spread over ticks if needed (e.g. 4000 blocks/tick).
+4. The generated building contains a **Time Clock** block in the Employee Break Room; right-clicking it opens `GameSetupMenu` in "game" mode (start / end early / restart).
+
+## 4. Blocks
+
+Building (decor): `shabu_wall` (black), `cherry_accent`, `gold_trim`, `white_tile`, `red_seat` (stair-like seat), `iron_hot_pot` (block entity, on the middle of each table, steam particles while a group is seated).
+
+Gameplay:
+| Block | Purpose |
+|---|---|
+| `shabu_table` | Table surface, block entity `TableBlockEntity` stores table number. Left-click (attack) or right-click on a table that has an un-ordered seated group → opens `MenuSelectMenu`. Right-click with a food item delivers it. |
+| `food_station_<type>` | Kitchen stations, right-click gives 1 item. Types: `raw_beef`, `raw_pork`, `raw_chicken`, `seafood`, `fried_buns`, `sushi`, `soup`, `utensils`, plus `veggie_crate`, `drink_crate` (restock items). |
+| `veggie_bar`, `drink_bar` | `BarBlockEntity` with stock 0–100. Customers consume; right-click with crate to restock (+50). |
+| `restroom_marker` | Customer destination (invisible-ish floor marker in restroom). |
+| `entrance_marker` | Group spawn point. |
+| `break_room_marker` | Defines break room (area bounds stored in layout; marker is decor). |
+| `time_clock` | Opens game menu. |
+| `spill` | Thin (1px) layer, slippery (friction 0.98), breaks instantly. Customers walking on it have +25% chance to spill. |
+| `mess_obstacle` | Full-height obstruction (dropped tray/chair pile), takes ~1 s to break by hand, instant with `mop`. |
+| `dirty_dishes` | Placed on table when a group leaves; break all of them to clean the table. |
+
+Breaking spill/obstacle/dirty_dishes during a game is credited to the player (Leaderboard: messes cleaned). These blocks drop nothing. All restaurant blocks are unbreakable (`-1` hardness) **except** the mess blocks, so the structure can't be griefed mid-game; deconstruction via `/shabu demolish`.
+
+## 5. Items
+
+Food (deliverables): `raw_beef_plate`, `raw_pork_plate`, `raw_chicken_plate`, `seafood_plate`, `fried_buns`, `sushi_plate`, `soup_refill`, `utensils`. Restock: `veggie_crate`, `drink_crate`. Tools: `mop` (instant-clean messes), `restaurant_deed`. Each item stacks to 16 (deliverables) for one-at-a-time realism? → stack to 4.
+
+## 6. Restaurant layout (`RestaurantGenerator`)
+
+- Footprint scales with table count. Tables on a grid of cells; **each cell 7 (x) × 6 (z)**: table is 3 blocks long (`shabu_table`, `shabu_table`+`iron_hot_pot` on top of middle, `shabu_table`) with seats on both long sides (3+3 = 6 seats; tables needing only 4 seats use 2+2 — decide per table randomly 4–6 seats, all tables physically have 6 seat positions but only N are active `red_seat`s; the others are absent).
+- Tables never touch: at least 1 air aisle between cell contents. Short **partition walls** (black wall with cherry/gold/white accents, 2–3 high) between alternating rows/columns so you can't see every table at once; booth-like layout with aisles connected (guarantee pathfinding connectivity — every table reachable from the entrance and kitchen).
+- Zones: **Dining hall** (tables) · **Entrance** (front, with `entrance_marker`) · **Kitchen** (back, all food stations) · **Employee Break Room** (back, next to kitchen, with `time_clock`, bounded box) · **Restrooms** (side, `restroom_marker`s) · **Veggie bar** and **Drink bar** (in dining hall, middle).
+- Palette: black `shabu_wall` walls, cherry accents (cherry planks/leaves/`cherry_accent`), red seats, gold trim strips, white tile floor, lantern lighting, roof. Floor white tile with gold border.
+- Table numbers: `TableBlockEntity.number`; a `TextDisplay` "Table N" floats above each table (tagged `mikiya_label` + table id so it can be updated/removed).
+- `RestaurantLayout` (saved in `GameManager` SavedData): origin, facing, bounding box, `List<TableInfo>` (number, table block positions, pot pos, seat positions + their facing, label entity UUID), entrance pos, kitchen bounds, break room AABB, restroom positions, veggie/drink bar positions, time clock pos. One restaurant per world is enough (multiple optional).
+
+## 7. Customers (`CustomerVillager`)
+
+- Custom `PathfinderMob` entity rendered with the vanilla villager model/texture (random villager profession texture for variety). Not tradeable, invulnerable to damage (attacks are intercepted as "hits"), persistent, no despawn.
+- Synced data: `tableNumber` (int), `lost` (bool), `upset` (bool), `state` enum.
+- Name tag: custom name `"Table N"` always visible (like a player username). Upset villagers show the name in red.
+- **Lost marker**: a *tiny* physical marker rendered by `LostMarkerLayer` only when `lost == true` — e.g. a 1×1-pixel red/blue cube on the back of the villager's robe near the belt. Small and hard to spot, but visible.
+- States: `ARRIVING` → `WALKING_TO_TABLE` | `LOST_WANDERING` → `ESCORTED` (following the player who hit it) → `SEATED` → `ON_ERRAND(destination: RESTROOM | VEGGIE_BAR | DRINK_BAR)` → `RETURNING` → `SEATED` → … → `LEAVING` (walk to entrance, discard).
+- On arrival each villager rolls `LOST_CHANCE = 0.25`: lost villagers wander randomly inside the restaurant instead of going to their table.
+- **Hit (player attack)** on a villager:
+  - If `lost`: becomes `ESCORTED`, follows that player (stays within ~2 blocks, teleports if >16 away). Player then **hits (attacks) or right-clicks an empty `red_seat` of the villager's table** → villager sits. Wrong table → actionbar "That's not table N!". Ushering time (arrival → seated) recorded for the player (Leaderboard: fastest usher).
+  - If **not** lost: villager becomes `upset` (table tip −15% each, villager mess chance ×2), angry particles, chat/actionbar message.
+- Seated villagers ride an invisible `SeatEntity` at the seat block.
+- While the group is seated and ordered, every 20–40 s each villager may (30%) get up on an **errand** to restroom / veggie bar / drink bar, then return. Veggie/drink bar visits consume 10 stock; empty bar → unhappy (satisfaction −).
+- **Spills**: when a villager starts an errand walk, it rolls `SPILL_CHANCE = 0.35` (×2 if upset, +0.25 if it walks over an existing spill) to drop a mess at a random point along its path: 70% `spill` (slippery), 30% `mess_obstacle` (blocks aisle). Only place in air above floor inside the dining area; never block doorways permanently (obstacle must be breakable).
+- Messes that stay uncleaned reduce satisfaction of every group whose table is within 10 blocks (per second penalty).
+
+## 8. Groups, orders and tables
+
+- `CustomerGroup`: id, table number, members (UUIDs), size 4–6 (≤ table seats), `desiredTier`, `desiredSoup`, `chosenTier`, `chosenSoup`, `seatedAt` tick, `stayTicks = 4 min (4800 ticks)` counted from when **all** members are first seated, satisfaction accumulator, active orders.
+- **Arrival**: when a table is `CLEAN` and empty, after a 5–15 s delay spawn a new group at the entrance targeting it. At game start all tables are clean, so groups arrive staggered (e.g. one group every 3–6 s until full).
+- **First seating → order**: once ≥1 member is seated, the table shows a floating "📋 Ready to order" label. A player hits/right-clicks the table → `MenuSelectMenu`: row of tiers **Silver / Gold / Diamond**, row of soups **Sukiyaki / House / Spicy Miso / Tom Yum / Tomato**, and Confirm. The group's wish is shown in the menu title/tooltip line ("Group wants: Gold + Tom Yum") — the players just need to select it correctly; wrong selection = −20% tip. Order taken → pots start steaming.
+- **Food orders**: every 25–50 s a seated group requests 1–3 items from its tier's menu:
+  - Silver: pork, chicken, fried buns, soup refill, utensils
+  - Gold: + beef, seafood
+  - Diamond: + sushi (and higher base tip)
+  Requests shown on the table label (e.g. "Table 7 · Beef ×1 · Sushi ×2"). Player right-clicks table with the item → fulfilled; delivery time = now − requested; recorded per player (Leaderboard: fastest food run). Requests not filled within 60 s → satisfaction penalty.
+- **Leaving**: after stay time, group goes `LEAVING`, members walk to entrance and despawn; table becomes `DIRTY`: place 2–4 `dirty_dishes` blocks on the table tops; label "🧽 Needs cleaning". When all dirty dishes broken → `CLEAN` → next group queued.
+- **Tip** (per group, on leave): `base(tier) × size × clamp(satisfaction, 0, 1.5)` where base Silver 10, Gold 15, Diamond 25 coins. Satisfaction starts at 1.0, modified by: correct menu (+0.1)/wrong (−0.2); each order on time (+0.05)/late (−0.1); each upset villager (−0.15); empty bar visit (−0.1); nearby messes (−0.01/s per mess); fast seating (+0.05). Tip is credited to the players who served the table (took the order or delivered food or ushered), split evenly; Leaderboard: tips per table served = total tips / tables served.
+
+## 9. Game session (`GameManager` / `GameSession`)
+
+- One active session per server (per restaurant). Duration **20 min (24000 ticks)**. Boss bar shows remaining time + total tips.
+- **Start** (from Time Clock menu or `/shabu start [tables]`): all participating players must be **inside the break room AABB**; participants = players in the break room at start. If the issuer isn't in the break room → error. Table count is fixed when building, start uses the built tables.
+- **End early**: `/shabu stop` or menu → ends now, shows results. **Restart**: `/shabu restart` → stop, clean all messes/customers/dishes, reset tables, start again with players currently in break room.
+- On end: despawn customers, remove messes & dishes, reset labels, print final leaderboard to participants, save to `LeaderboardSavedData` (all-time best per category).
+- Sidebar scoreboard (vanilla `Scoreboard` objective) live during game: tips per player.
+- **Leaderboard categories**: Most messes cleaned · Fastest usher (avg seconds per ushered villager) · Fastest food runner (avg seconds per delivery) · Most tips per table served. `/shabu leaderboard` prints current/last game + all-time records.
+- Multiplayer-safe: all logic runs server-side on the server tick; nothing client-authoritative. Works in single-player (integrated server).
+
+## 10. Commands (`/shabu`, op level 2 for build/demolish, 0 for leaderboard)
+
+`start [tables]` · `stop` · `restart` · `leaderboard` · `build <tables>` (dev convenience, builds at player) · `demolish` · `status`
+
+## 11. Assets
+
+`assets/mikiya/` blockstates, models, textures (16×16 PNGs, generated programmatically is fine), `lang/en_us.json`. Customer uses vanilla villager textures. Data: recipes, loot tables (decor blocks drop themselves), block tags (`minecraft:mineable/...`).
