@@ -13,10 +13,20 @@ public final class MikiyaShabuClient {
     private MikiyaShabuClient() {
     }
 
+    /** Everything at once (Fabric's client initializer runs on the main thread, early enough). */
     public static void init() {
+        initEarly();
+        initRenderTypes();
+    }
+
+    /** Entity renderers: must run before the renderer registration event (Forge: mod constructor). */
+    public static void initEarly() {
         EntityRendererRegistry.register(ModEntities.CUSTOMER_VILLAGER, CustomerRenderer::new);
         EntityRendererRegistry.register(ModEntities.SEAT, NoopRenderer::new);
+    }
 
+    /** Block render layers; on Forge this runs from enqueueWork on the main thread. */
+    public static void initRenderTypes() {
         RenderTypeRegistry.register(RenderType.translucent(), ModBlocks.SPILL.get());
         RenderTypeRegistry.register(RenderType.cutout(),
                 ModBlocks.DIRTY_DISHES.get(),

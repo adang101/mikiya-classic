@@ -336,7 +336,13 @@ public class CustomerVillager extends PathfinderMob {
     @Nullable
     private AABB diningArea() {
         RestaurantLayout layout = layout();
-        if (layout == null || layout.bounds() == null) {
+        if (layout == null) {
+            return null;
+        }
+        if (layout.diningArea() != null) {
+            return layout.diningArea();
+        }
+        if (layout.bounds() == null) {
             return null;
         }
         AABB b = layout.bounds();
