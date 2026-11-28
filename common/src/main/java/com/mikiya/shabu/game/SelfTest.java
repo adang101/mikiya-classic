@@ -283,6 +283,7 @@ public final class SelfTest {
             return;
         }
         summarised = true;
+        endCheck(s);
         LOGGER.info(P + "SUMMARY {} groupsSpawned={} villagersSpawned={} lostSpawned={} seatedWalked={} "
                         + "seatedUshered={} seatedFallback={} orders={} requests={} requestUnits={} "
                         + "requestsFilled={} errands={} errandsArrived={} messesCreated={} messesCleaned={} "
@@ -292,6 +293,35 @@ public final class SelfTest {
                 seatedUshered, seatedFallback, orders, requests, requestUnits, requestsFilled, errands,
                 errandsArrived, messesCreated, messesCleaned, groupsLeft, tablesCycled, s.totalTips(), exceptions,
                 vanished, buildMillis, finalStates);
+    }
+
+    /** Counts leftover customers, seat entities and mess blocks inside the restaurant bounds after cleanup. */
+    private void endCheck(GameSession s) {
+        try {
+            ServerLevel level = s.level();
+            var bounds = s.layout().bounds();
+            if (bounds == null) {
+                return;
+            }
+            var b = bounds.inflate(4.0);
+            int customers = level.getEntitiesOfClass(CustomerVillager.class, b).size();
+            int seats = level.getEntitiesOfClass(com.mikiya.shabu.entity.SeatEntity.class, b).size();
+            int messes = 0;
+            for (int x = (int) Math.floor(b.minX); x <= (int) Math.floor(b.maxX); x++) {
+                for (int z = (int) Math.floor(b.minZ); z <= (int) Math.floor(b.maxZ); z++) {
+                    for (int y = (int) Math.floor(b.minY); y <= (int) Math.floor(b.maxY); y++) {
+                        BlockPos p = new BlockPos(x, y, z);
+                        if (level.hasChunkAt(p) && level.getBlockState(p).getBlock() instanceof MessBlock) {
+                            messes++;
+                        }
+                    }
+                }
+            }
+            LOGGER.info(P + "END-CHECK remainingCustomers={} remainingSeatEntities={} remainingMessBlocks={} {}",
+                    customers, seats, messes, customers + seats + messes == 0 ? "OK" : "LEFTOVERS");
+        } catch (RuntimeException e) {
+            noteException(e);
+        }
     }
 
     private void releaseChunks() {
