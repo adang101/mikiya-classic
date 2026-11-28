@@ -21,29 +21,47 @@ public class MenuSelectMenu extends ChestMenu {
     private static final int[] TIER_SLOTS = {2, 4, 6};
     private static final int[] SOUP_SLOTS = {10, 11, 12, 13, 14};
     private static final int CONFIRM_SLOT = 22;
+    private static final int WANTS_SLOT = 24;
 
     private final Container container;
     private final int tableNumber;
+    private final String wants;
+    @Nullable
+    private final Callback callback;
     @Nullable
     private MenuTier tier;
     @Nullable
     private SoupBase soup;
 
-    public MenuSelectMenu(int id, Inventory inventory, int tableNumber) {
-        this(id, inventory, new SimpleContainer(27), tableNumber);
+    /** Called server-side when a player confirms a complete selection. */
+    @FunctionalInterface
+    public interface Callback {
+        void confirmed(ServerPlayer player, MenuTier tier, SoupBase soup);
     }
 
-    private MenuSelectMenu(int id, Inventory inventory, Container container, int tableNumber) {
+    public MenuSelectMenu(int id, Inventory inventory, int tableNumber) {
+        this(id, inventory, new SimpleContainer(27), tableNumber, "", null);
+    }
+
+    private MenuSelectMenu(int id, Inventory inventory, Container container, int tableNumber, String wants,
+                           @Nullable Callback callback) {
         super(MenuType.GENERIC_9x3, id, inventory, container, 3);
         this.container = container;
         this.tableNumber = tableNumber;
+        this.wants = wants;
+        this.callback = callback;
         refresh();
     }
 
     public static void open(ServerPlayer player, int tableNumber) {
+        open(player, tableNumber, "", null);
+    }
+
+    /** Opens the menu; {@code wants} is e.g. "Group wants: Gold + Tom Yum" (shown in the title and a paper icon). */
+    public static void open(ServerPlayer player, int tableNumber, String wants, @Nullable Callback callback) {
         player.openMenu(new SimpleMenuProvider(
-                (id, inv, p) -> new MenuSelectMenu(id, inv, tableNumber),
-                Component.literal("Table " + tableNumber + " - Menu")));
+                (id, inv, p) -> new MenuSelectMenu(id, inv, new SimpleContainer(27), tableNumber, wants, callback),
+                Component.literal("Table " + tableNumber + (wants.isEmpty() ? " - Menu" : " - " + wants))));
     }
 
     @Nullable
@@ -77,6 +95,11 @@ public class MenuSelectMenu extends ChestMenu {
         ItemStack confirm = new ItemStack(Items.LIME_CONCRETE);
         confirm.setHoverName(Component.literal("Confirm"));
         container.setItem(CONFIRM_SLOT, confirm);
+        if (!wants.isEmpty()) {
+            ItemStack paper = new ItemStack(Items.PAPER);
+            paper.setHoverName(Component.literal(wants));
+            container.setItem(WANTS_SLOT, paper);
+        }
     }
 
     @Override
@@ -94,6 +117,9 @@ public class MenuSelectMenu extends ChestMenu {
             }
             if (slotId == CONFIRM_SLOT && tier != null && soup != null && player instanceof ServerPlayer sp) {
                 sp.closeContainer();
+                if (callback != null) {
+                    callback.confirmed(sp, tier, soup);
+                }
                 return;
             }
             refresh();

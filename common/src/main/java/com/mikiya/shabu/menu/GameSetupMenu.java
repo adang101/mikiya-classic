@@ -15,6 +15,7 @@ import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import org.jetbrains.annotations.Nullable;
 
 /** Server-side chest menu: build mode (table count) or game mode (start / stop / restart). */
 public class GameSetupMenu extends ChestMenu {
@@ -30,17 +31,22 @@ public class GameSetupMenu extends ChestMenu {
     private static final int ACTION_A = 20;
     private static final int ACTION_B = 22;
     private static final int ACTION_C = 24;
+    private static final int LEADERBOARD = 26;
+    private static final int STATUS = 4;
 
     private static final int DEFAULT_TABLES = 35;
 
     private final Container container;
     private final Mode mode;
     private int tables = DEFAULT_TABLES;
+    @Nullable
+    private final ServerPlayer player;
 
     private GameSetupMenu(int id, Inventory inventory, Container container, Mode mode) {
         super(MenuType.GENERIC_9x3, id, inventory, container, 3);
         this.container = container;
         this.mode = mode;
+        this.player = inventory.player instanceof ServerPlayer sp ? sp : null;
         refresh();
     }
 
@@ -56,6 +62,28 @@ public class GameSetupMenu extends ChestMenu {
         return stack;
     }
 
+    @Nullable
+    private com.mikiya.shabu.game.GameSession runningSession() {
+        return player == null || player.getServer() == null ? null
+                : GameManager.get(player.getServer()).runningSession();
+    }
+
+    private boolean running() {
+        return runningSession() != null;
+    }
+
+    private ItemStack statusIcon() {
+        var s = runningSession();
+        if (s == null) {
+            return icon(Items.CLOCK, "No game running");
+        }
+        if (s.isCountdown()) {
+            return icon(Items.CLOCK, "Starting...");
+        }
+        int sec = s.ticksRemaining() / 20;
+        return icon(Items.CLOCK, String.format("%02d:%02d left - tips %d", sec / 60, sec % 60, s.totalTips()));
+    }
+
     private void refresh() {
         container.clearContent();
         if (mode == Mode.BUILD) {
@@ -68,9 +96,14 @@ public class GameSetupMenu extends ChestMenu {
             container.setItem(PLUS5, icon(Items.LIME_DYE, "+5 tables"));
             container.setItem(ACTION_B, icon(Items.LIME_CONCRETE, "Build here"));
         } else {
-            container.setItem(ACTION_A, icon(Items.LIME_CONCRETE, "Start"));
+            boolean running = running();
+            container.setItem(STATUS, statusIcon());
+            if (!running) {
+                container.setItem(ACTION_A, icon(Items.LIME_CONCRETE, "Start (everyone in the break room plays)"));
+            }
             container.setItem(ACTION_B, icon(Items.RED_CONCRETE, "End early"));
             container.setItem(ACTION_C, icon(Items.YELLOW_CONCRETE, "Restart"));
+            container.setItem(LEADERBOARD, icon(Items.GOLD_INGOT, "Leaderboard (prints to chat)"));
         }
     }
 
@@ -98,7 +131,14 @@ public class GameSetupMenu extends ChestMenu {
                 }
             } else if (player instanceof ServerPlayer sp && sp.getServer() != null) {
                 GameManager manager = GameManager.get(sp.getServer());
-                if (slotId == ACTION_A) {
+                if (slotId == LEADERBOARD) {
+                    sp.closeContainer();
+                    for (Component line : manager.leaderboardLines(sp.getServer())) {
+                        sp.sendSystemMessage(line);
+                    }
+                    return;
+                }
+                if (slotId == ACTION_A && !manager.isRunning()) {
                     sp.closeContainer();
                     manager.startGame(sp);
                     return;

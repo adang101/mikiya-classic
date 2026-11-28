@@ -12,6 +12,7 @@ public class LeaderboardSavedData extends SavedData {
 
     private final Map<String, Double> records = new HashMap<>();
     private final Map<String, String> holders = new HashMap<>();
+    private final Map<String, String> dates = new HashMap<>();
 
     public static LeaderboardSavedData get(ServerLevel level) {
         return level.getServer().overworld().getDataStorage()
@@ -22,9 +23,11 @@ public class LeaderboardSavedData extends SavedData {
         LeaderboardSavedData data = new LeaderboardSavedData();
         CompoundTag rec = tag.getCompound("records");
         CompoundTag who = tag.getCompound("holders");
+        CompoundTag when = tag.getCompound("dates");
         for (String key : rec.getAllKeys()) {
             data.records.put(key, rec.getDouble(key));
             data.holders.put(key, who.getString(key));
+            data.dates.put(key, when.getString(key));
         }
         return data;
     }
@@ -33,8 +36,11 @@ public class LeaderboardSavedData extends SavedData {
     public CompoundTag save(CompoundTag tag) {
         CompoundTag rec = new CompoundTag();
         CompoundTag who = new CompoundTag();
+        CompoundTag when = new CompoundTag();
         records.forEach(rec::putDouble);
         holders.forEach(who::putString);
+        dates.forEach(when::putString);
+        tag.put("dates", when);
         tag.put("records", rec);
         tag.put("holders", who);
         return tag;
@@ -48,6 +54,10 @@ public class LeaderboardSavedData extends SavedData {
         return holders.get(category);
     }
 
+    public String getDate(String category) {
+        return dates.getOrDefault(category, "");
+    }
+
     /** Stores the value if it beats the current record. */
     public boolean offer(String category, String holder, double value, boolean higherIsBetter) {
         Double current = records.get(category);
@@ -55,6 +65,7 @@ public class LeaderboardSavedData extends SavedData {
         if (better) {
             records.put(category, value);
             holders.put(category, holder);
+            dates.put(category, java.time.LocalDate.now().toString());
             setDirty();
         }
         return better;

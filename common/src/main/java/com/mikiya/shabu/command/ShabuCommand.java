@@ -5,6 +5,7 @@ import com.mikiya.shabu.structure.RestaurantGenerator;
 import com.mikiya.shabu.structure.RestaurantService;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -42,10 +43,46 @@ public final class ShabuCommand {
                             ctx.getSource().sendSuccess(() -> Component.literal("Restaurant demolished."), true);
                             return 1;
                         }))
+                .then(Commands.literal("start")
+                        .executes(ctx -> start(ctx.getSource(), null))
+                        .then(Commands.argument("tables", IntegerArgumentType.integer(1, 200))
+                                .executes(ctx -> start(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "tables")))))
+                .then(Commands.literal("stop").executes(ctx -> {
+                    CommandSourceStack src = ctx.getSource();
+                    String error = GameManager.get(src.getServer()).tryStop(src.getPlayer(), src.hasPermission(2));
+                    return result(src, error, "Game ended.");
+                }))
+                .then(Commands.literal("restart").executes(ctx -> {
+                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                    String error = GameManager.get(ctx.getSource().getServer()).tryRestart(player);
+                    return result(ctx.getSource(), error, "Game restarted.");
+                }))
+                .then(Commands.literal("leaderboard").executes(ctx -> {
+                    for (Component line : GameManager.get(ctx.getSource().getServer())
+                            .leaderboardLines(ctx.getSource().getServer())) {
+                        ctx.getSource().sendSuccess(() -> line, false);
+                    }
+                    return 1;
+                }))
                 .then(Commands.literal("status").executes(ctx -> {
                     String msg = GameManager.get(ctx.getSource().getServer()).statusMessage();
                     ctx.getSource().sendSuccess(() -> Component.literal(msg), false);
                     return 1;
                 })));
+    }
+
+    private static int start(CommandSourceStack src, Integer tables) throws CommandSyntaxException {
+        ServerPlayer player = src.getPlayerOrException();
+        String error = GameManager.get(src.getServer()).tryStart(player, tables);
+        return result(src, error, "Game starting!");
+    }
+
+    private static int result(CommandSourceStack src, String error, String success) {
+        if (error != null) {
+            src.sendFailure(Component.literal(error));
+            return 0;
+        }
+        src.sendSuccess(() -> Component.literal(success), false);
+        return 1;
     }
 }

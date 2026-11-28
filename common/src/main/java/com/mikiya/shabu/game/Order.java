@@ -6,6 +6,7 @@ import net.minecraft.world.item.Item;
 public class Order {
     private final Item item;
     private int remaining;
+    private boolean lateApplied;
     private final long requestedAtTick;
 
     public Order(Item item, int count, long requestedAtTick) {
@@ -24,6 +25,14 @@ public class Order {
 
     public long requestedAtTick() {
         return requestedAtTick;
+    }
+
+    public boolean lateApplied() {
+        return lateApplied;
+    }
+
+    public void markLate() {
+        lateApplied = true;
     }
 
     public boolean isFulfilled() {

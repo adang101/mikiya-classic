@@ -28,6 +28,7 @@ public final class MikiyaShabu {
         EntityAttributeRegistry.register(ModEntities.CUSTOMER_VILLAGER, CustomerVillager::createAttributes);
 
         com.mikiya.shabu.entity.CustomerEvents.init();
+        com.mikiya.shabu.game.GameEvents.init();
         CommandRegistrationEvent.EVENT.register(ShabuCommand::register);
     }
 }
