@@ -270,6 +270,9 @@ public class GameManager {
             addTop(lines, "Fastest usher", lb.topUsher(3), "s");
             addTop(lines, "Fastest food runner", lb.topDelivery(3), "s");
             addTop(lines, "Most tips per table", lb.topTipsPerTable(3), "");
+            addTop(lines, "Most dishes run", lb.topDishesRun(3), "");
+            addTop(lines, "Most tables seated", lb.topTablesSeated(3), "");
+            addTop(lines, "Most plates bussed", lb.topPlatesBussed(3), "");
         } else {
             lines.add(Component.literal("No game played yet."));
         }
@@ -323,11 +326,32 @@ public class GameManager {
                 be.setSteaming(false);
             }
         }
+        clearCounters(level, layout);
+        if (bounds != null) {
+            for (net.minecraft.world.entity.item.ItemEntity ie : level.getEntitiesOfClass(
+                    net.minecraft.world.entity.item.ItemEntity.class, bounds,
+                    e -> com.mikiya.shabu.item.ServiceItems.isServiceItem(e.getItem())
+                            || com.mikiya.shabu.item.ServiceItems.isOrderSlip(e.getItem()))) {
+                ie.discard();
+            }
+        }
         List<BlockPos> bars = new ArrayList<>(layout.veggieBars());
         bars.addAll(layout.drinkBars());
         for (BlockPos p : bars) {
             if (level.hasChunkAt(p) && level.getBlockEntity(p) instanceof BarBlockEntity be) {
                 be.setStock(BarBlockEntity.MAX_STOCK);
+            }
+        }
+    }
+
+    /** Empties the pass counters and the service counters. */
+    private static void clearCounters(ServerLevel level, RestaurantLayout layout) {
+        List<BlockPos> all = new ArrayList<>(layout.passCounters());
+        all.addAll(layout.serviceCounters());
+        for (BlockPos p : all) {
+            if (level.hasChunkAt(p) && level.getBlockEntity(p)
+                    instanceof com.mikiya.shabu.block.entity.CounterBlockEntity c && !c.isEmpty()) {
+                c.setItem(net.minecraft.world.item.ItemStack.EMPTY);
             }
         }
     }

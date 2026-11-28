@@ -1,5 +1,6 @@
 package com.mikiya.shabu;
 
+import com.mikiya.shabu.client.CounterRenderer;
 import com.mikiya.shabu.client.CustomerRenderer;
 import com.mikiya.shabu.registry.ModBlocks;
 import com.mikiya.shabu.registry.ModEntities;
@@ -23,6 +24,8 @@ public final class MikiyaShabuClient {
     public static void initEarly() {
         EntityRendererRegistry.register(ModEntities.CUSTOMER_VILLAGER, CustomerRenderer::new);
         EntityRendererRegistry.register(ModEntities.SEAT, NoopRenderer::new);
+        dev.architectury.registry.client.rendering.BlockEntityRendererRegistry.register(
+                com.mikiya.shabu.registry.ModBlockEntities.COUNTER.get(), CounterRenderer::new);
     }
 
     /** Block render layers; on Forge this runs from enqueueWork on the main thread. */

@@ -16,8 +16,8 @@ public final class RestaurantBlueprint {
     public enum Piece {
         WALL, CHERRY, GOLD, TILE, LEAVES, LANTERN, TABLE, POT, SEAT_FWD, SEAT_BACK, VEGGIE_BAR, DRINK_BAR,
         RESTROOM_MARKER, ENTRANCE_MARKER, BREAK_MARKER, CLOCK,
-        STATION_RAW_BEEF, STATION_RAW_PORK, STATION_RAW_CHICKEN, STATION_SEAFOOD, STATION_FRIED_BUNS,
-        STATION_SUSHI, STATION_SOUP, STATION_UTENSILS, STATION_VEGGIE_CRATE, STATION_DRINK_CRATE;
+        STATION_SOUP, STATION_UTENSILS, STATION_VEGGIE_CRATE, STATION_DRINK_CRATE,
+        HOST_STAND, POS_TERMINAL, PASS_COUNTER, SERVICE_COUNTER, DISH_RETURN, TRAY_RACK;
 
         public boolean isStation() {
             return name().startsWith("STATION_");
@@ -48,6 +48,8 @@ public final class RestaurantBlueprint {
     public static final int DINING_X0 = RESTROOM_W + 1;
     public static final int KITCHEN_D = 9;
     public static final int BREAK_W = 12;
+    /** Max groups that can wait at the host stand. */
+    public static final int GAME_QUEUE_SLOTS = 6;
     public static final int MIN_Y = -1;
     public static final int MAX_Y = 6;
     public static final int ROOF_Y = 5;
@@ -71,11 +73,22 @@ public final class RestaurantBlueprint {
     public final List<int[]> restrooms = new ArrayList<>();
     public int[] entrance;
     public int[] clock;
+    /** v2 front of house (all {x,y,z} local cells). */
+    public int[] hostStand;
+    /** Base cell of each queue slot; a slot covers a 2 x 2 block (x..x+1, z..z+1). */
+    public final List<int[]> queueSlots = new ArrayList<>();
+    public final List<int[]> posTerminals = new ArrayList<>();
+    public final List<int[]> passCounters = new ArrayList<>();
+    public final List<int[]> serviceCounters = new ArrayList<>();
+    public final List<int[]> dishReturns = new ArrayList<>();
+    public final List<int[]> trayRacks = new ArrayList<>();
+    public final List<int[]> sideStations = new ArrayList<>();
+    /** Local doorway cells of the staff corridor between the dining hall and the break room. */
+    public final List<int[]> staffDoor = new ArrayList<>();
     /** Inclusive local boxes {x0,y0,z0,x1,y1,z1}. */
     public int[] kitchenBox;
     public int[] breakBox;
     public int[] diningBox;
-    private final List<int[]> stationCells = new ArrayList<>();
 
     private RestaurantBlueprint(int tables, int rows, int cols, long seed) {
         this.tables = tables;
@@ -158,6 +171,7 @@ public final class RestaurantBlueprint {
         breakRoom();
         dining();
         entrance();
+        frontOfHouse();
         lanterns();
     }
 
@@ -264,43 +278,47 @@ public final class RestaurantBlueprint {
         for (int x = 0; x < w; x++) {
             wallColumn(x, dend);
         }
-        // pass-through counter opening into the kitchen
+        // The pass: a run of pass counters in a one-block-high window (the wall above stays, so nobody can climb
+        // through). The players' side faces the dining hall (z = dend - 1).
         int kc = (kitchenW - 1) / 2;
         for (int x = kc - 4; x <= kc + 3; x++) {
+            clear(x, 1, dend);
+            set(x, 0, dend, Piece.PASS_COUNTER);
+            passCounters.add(new int[]{x, 0, dend});
+        }
+        // dish return window and tray rack on one side of the pass, side station on the other
+        set(kc - 6, 0, dend, Piece.TRAY_RACK);
+        trayRacks.add(new int[]{kc - 6, 0, dend});
+        set(kc - 5, 0, dend, Piece.DISH_RETURN);
+        dishReturns.add(new int[]{kc - 5, 0, dend});
+        Piece[] side = {Piece.STATION_SOUP, Piece.STATION_UTENSILS, Piece.STATION_VEGGIE_CRATE,
+            Piece.STATION_DRINK_CRATE};
+        for (int k = 0; k < side.length; k++) {
+            int x = kc + 4 + k;
+            set(x, 0, dend, side[k]);
+            sideStations.add(new int[]{x, 0, dend});
+        }
+        // staff corridor: a doorway straight from the dining hall into the break room
+        int bx0 = kitchenW + 1;
+        for (int x = bx0 + 4; x <= bx0 + 5; x++) {
             for (int y = 0; y <= 2; y++) {
                 clear(x, y, dend);
             }
-            boolean gap = x == kc - 1 || x == kc;
-            if (!gap) {
-                set(x, 0, dend, Piece.CHERRY);
-            }
+            staffDoor.add(new int[]{x, 0, dend});
         }
     }
 
     private void kitchen() {
         for (int z = dend + 1; z <= zmax; z++) {
-            wallColumn(kitchenW, z);
+            wallColumn(kitchenW, z); // solid: the break room is only reachable through the staff corridor
         }
-        // doorway into the break room
-        for (int z = dend + 2; z <= dend + 3; z++) {
-            for (int y = 0; y <= 2; y++) {
-                clear(kitchenW, y, z);
-            }
+        // chef area: prep counters along the back wall, free floor in front of the pass
+        for (int x = 1; x < kitchenW - 1; x++) {
+            set(x, 0, zmax, (x % 4 == 0) ? Piece.GOLD : Piece.CHERRY);
         }
-        Piece[] stations = {
-            Piece.STATION_RAW_BEEF, Piece.STATION_RAW_PORK, Piece.STATION_RAW_CHICKEN, Piece.STATION_SEAFOOD,
-            Piece.STATION_FRIED_BUNS, Piece.STATION_SUSHI, Piece.STATION_SOUP, Piece.STATION_UTENSILS,
-            Piece.STATION_VEGGIE_CRATE, Piece.STATION_DRINK_CRATE};
-        int i = 0;
-        for (int k = 0; k < 6; k++) {
-            int x = 1 + 2 * k;
-            set(x, 0, zmax, stations[i++]);
-            stationCells.add(new int[]{x, zmax});
-        }
-        for (int k = 0; k < 4; k++) {
-            int z = zmax - 2 - 2 * k;
-            set(0, 0, z, stations[i++]);
-            stationCells.add(new int[]{0, z});
+        for (int z = dend + 2; z < zmax - 1; z += 3) {
+            set(0, 0, z, Piece.CHERRY);
+            set(kitchenW - 1, 0, z, Piece.CHERRY);
         }
         kitchenBox = new int[]{0, 0, dend + 1, kitchenW - 1, 4, zmax};
     }
@@ -420,6 +438,65 @@ public final class RestaurantBlueprint {
         }
     }
 
+    /** Host stand + queue lane at the entrance, POS terminals and service counters on the aisle junctions. */
+    private void frontOfHouse() {
+        // host stand to the right of the doorway, queue lane (2 deep) running away from it along the front wall
+        int hx = cx + 3;
+        set(hx, 0, 1, Piece.HOST_STAND);
+        hostStand = new int[]{hx, 0, 1};
+        int lastLaneX = hx;
+        for (int i = 0; i < GAME_QUEUE_SLOTS; i++) {
+            int x = cx + 5 + 2 * i;
+            if (x + 1 > w - 1) {
+                break;
+            }
+            queueSlots.add(new int[]{x, 0, 1});
+            lastLaneX = x + 1;
+        }
+        for (int x = hx + 1; x <= lastLaneX; x++) {
+            for (int z = 1; z <= 2; z++) {
+                set(x, -1, z, Piece.CHERRY); // lane marking on the floor
+            }
+        }
+        // POS terminals and service counters stand on the 3x3 junctions between table cells (never on the last row,
+        // which runs along the pass)
+        List<int[]> junctions = new ArrayList<>();
+        for (int r = 0; r < rows - 1; r++) {
+            for (int c = 0; c < cols; c++) {
+                junctions.add(new int[]{DINING_X0 + c * CELL_W + 5, FOYER + r * CELL_D + 5, r, c});
+            }
+        }
+        int[][] posPick = {{1, 1}, {rows - 2, cols - 2}};
+        for (int[] pick : posPick) {
+            for (int[] j : junctions) {
+                if (j[2] == pick[0] && j[3] == pick[1] && free(j[0], 0, j[1]) && posTerminals.size() < 2
+                        && !isAt(posTerminals, j[0], j[1])) {
+                    set(j[0], 0, j[1], Piece.POS_TERMINAL);
+                    posTerminals.add(new int[]{j[0], 0, j[1]});
+                }
+            }
+        }
+        int needed = (tables + 3) / 4 + 1;
+        for (int pass = 0; pass < 2 && serviceCounters.size() < needed; pass++) {
+            for (int[] j : junctions) {
+                boolean preferred = j[2] % 2 == 0 && j[3] % 2 == 0;
+                if ((pass == 0) == preferred && free(j[0], 0, j[1]) && serviceCounters.size() < needed) {
+                    set(j[0], 0, j[1], Piece.SERVICE_COUNTER);
+                    serviceCounters.add(new int[]{j[0], 0, j[1]});
+                }
+            }
+        }
+    }
+
+    private static boolean isAt(List<int[]> list, int x, int z) {
+        for (int[] c : list) {
+            if (c[0] == x && c[2] == z) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void lanterns() {
         for (int x = 0; x < w; x++) {
             for (int z = 0; z <= zmax; z++) {
@@ -463,9 +540,46 @@ public final class RestaurantBlueprint {
                 problems.add("table " + t.number + " unreachable");
             }
         }
-        for (int[] c : stationCells) {
-            if (!touches(seen, c[0], c[1])) {
-                problems.add("station at (" + c[0] + "," + c[1] + ") unreachable");
+        checkAll(problems, seen, "side station", sideStations);
+        checkAll(problems, seen, "pass counter", passCounters);
+        checkAll(problems, seen, "dish return", dishReturns);
+        checkAll(problems, seen, "tray rack", trayRacks);
+        checkAll(problems, seen, "POS terminal", posTerminals);
+        checkAll(problems, seen, "service counter", serviceCounters);
+        if (hostStand == null || !touches(seen, hostStand[0], hostStand[2])) {
+            problems.add("host stand unreachable");
+        }
+        if (posTerminals.isEmpty()) {
+            problems.add("no POS terminal");
+        }
+        if (serviceCounters.size() * 4 < tables) {
+            problems.add("only " + serviceCounters.size() + " service counters for " + tables + " tables");
+        }
+        if (queueSlots.size() < 3) {
+            problems.add("queue lane too short (" + queueSlots.size() + " slots)");
+        }
+        for (int[] s : queueSlots) {
+            for (int dx = 0; dx <= 1; dx++) {
+                for (int dz = 0; dz <= 1; dz++) {
+                    if (s[0] + dx >= w || s[2] + dz > zmax || !seen[s[0] + dx][s[2] + dz]) {
+                        problems.add("queue slot cell (" + (s[0] + dx) + "," + (s[2] + dz) + ") unreachable");
+                    }
+                }
+            }
+        }
+        // the cooking area must stay closed to players, the break room must be open through the staff corridor
+        int kc = (kitchenW - 1) / 2;
+        if (seen[kc][dend + 1]) {
+            problems.add("players can walk into the cooking area");
+        }
+        for (int[] d : staffDoor) {
+            if (!seen[d[0]][d[2]]) {
+                problems.add("staff door unreachable");
+            }
+        }
+        for (int bx = kitchenW + 1; bx < w; bx++) {
+            if (!blocked[bx][dend + 3] && !seen[bx][dend + 3]) {
+                problems.add("break room cell (" + bx + "," + (dend + 3) + ") unreachable");
             }
         }
         for (int[] b : veggieBars) {
@@ -488,6 +602,17 @@ public final class RestaurantBlueprint {
         }
         // every non-obstructed cell of the break room should be reachable too
         return problems;
+    }
+
+    private void checkAll(List<String> problems, boolean[][] seen, String what, List<int[]> cells) {
+        if (cells.isEmpty()) {
+            problems.add("no " + what);
+        }
+        for (int[] c : cells) {
+            if (!touches(seen, c[0], c[2])) {
+                problems.add(what + " at (" + c[0] + "," + c[2] + ") unreachable");
+            }
+        }
     }
 
     private boolean touches(boolean[][] seen, int x, int z) {

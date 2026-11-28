@@ -104,6 +104,14 @@ public final class RestaurantGenerator {
         for (int[] b : bp.drinkBars) {
             layout.drinkBars().add(f.at(b[0], b[1], b[2]));
         }
+        layout.setHostStand(bp.hostStand == null ? null : f.at(bp.hostStand[0], bp.hostStand[1], bp.hostStand[2]));
+        addAll(layout.queueSlots(), f, bp.queueSlots);
+        addAll(layout.posTerminals(), f, bp.posTerminals);
+        addAll(layout.passCounters(), f, bp.passCounters);
+        addAll(layout.serviceCounters(), f, bp.serviceCounters);
+        addAll(layout.dishReturns(), f, bp.dishReturns);
+        addAll(layout.trayRacks(), f, bp.trayRacks);
+        addAll(layout.sideStations(), f, bp.sideStations);
         for (TablePlan plan : bp.tablePlans) {
             TableInfo info = new TableInfo(plan.number);
             for (int[] c : plan.tableCells) {
@@ -129,6 +137,12 @@ public final class RestaurantGenerator {
         LOGGER.info("Generated restaurant with {} tables ({}x{}x{}) at {}", count, bp.exteriorWidth(),
                 bp.exteriorDepth(), bp.exteriorHeight(), origin);
         return layout;
+    }
+
+    private static void addAll(List<BlockPos> out, Frame f, List<int[]> cells) {
+        for (int[] c : cells) {
+            out.add(f.at(c[0], c[1], c[2]));
+        }
     }
 
     /** Removes the whole restaurant volume and its label entities. */
@@ -186,16 +200,16 @@ public final class RestaurantGenerator {
             case ENTRANCE_MARKER -> ModBlocks.ENTRANCE_MARKER.get().defaultBlockState();
             case BREAK_MARKER -> ModBlocks.BREAK_ROOM_MARKER.get().defaultBlockState();
             case CLOCK -> ModBlocks.TIME_CLOCK.get().defaultBlockState();
-            case STATION_RAW_BEEF -> ModBlocks.FOOD_STATION_RAW_BEEF.get().defaultBlockState();
-            case STATION_RAW_PORK -> ModBlocks.FOOD_STATION_RAW_PORK.get().defaultBlockState();
-            case STATION_RAW_CHICKEN -> ModBlocks.FOOD_STATION_RAW_CHICKEN.get().defaultBlockState();
-            case STATION_SEAFOOD -> ModBlocks.FOOD_STATION_SEAFOOD.get().defaultBlockState();
-            case STATION_FRIED_BUNS -> ModBlocks.FOOD_STATION_FRIED_BUNS.get().defaultBlockState();
-            case STATION_SUSHI -> ModBlocks.FOOD_STATION_SUSHI.get().defaultBlockState();
             case STATION_SOUP -> ModBlocks.FOOD_STATION_SOUP.get().defaultBlockState();
             case STATION_UTENSILS -> ModBlocks.FOOD_STATION_UTENSILS.get().defaultBlockState();
             case STATION_VEGGIE_CRATE -> ModBlocks.FOOD_STATION_VEGGIE_CRATE.get().defaultBlockState();
             case STATION_DRINK_CRATE -> ModBlocks.FOOD_STATION_DRINK_CRATE.get().defaultBlockState();
+            case HOST_STAND -> ModBlocks.HOST_STAND.get().defaultBlockState();
+            case POS_TERMINAL -> ModBlocks.POS_TERMINAL.get().defaultBlockState();
+            case PASS_COUNTER -> ModBlocks.PASS_COUNTER.get().defaultBlockState();
+            case SERVICE_COUNTER -> ModBlocks.SERVICE_COUNTER.get().defaultBlockState();
+            case DISH_RETURN -> ModBlocks.DISH_RETURN.get().defaultBlockState();
+            case TRAY_RACK -> ModBlocks.TRAY_RACK.get().defaultBlockState();
         };
     }
 

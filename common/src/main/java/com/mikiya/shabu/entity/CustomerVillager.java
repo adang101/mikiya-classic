@@ -78,6 +78,9 @@ public class CustomerVillager extends PathfinderMob {
     private BlockPos errandTarget;
     @Nullable
     private UUID escortId;
+    @Nullable
+    private BlockPos queueSpot;
+    private boolean queueArrived;
 
     private boolean errandArrived;
     private int errandWait;
@@ -166,6 +169,41 @@ public class CustomerVillager extends PathfinderMob {
     public void setUpset(boolean upset) {
         entityData.set(UPSET, upset);
         updateName();
+    }
+
+    /** Walks to {@code spot} in the host stand queue and waits there (QUEUED). */
+    public void sendToQueue(BlockPos spot) {
+        if (level().isClientSide) {
+            return;
+        }
+        queueSpot = spot;
+        queueArrived = false;
+        legTicks = 0;
+        stuckTicks = 0;
+        setState(CustomerState.QUEUED);
+    }
+
+    public boolean isQueued() {
+        return state() == CustomerState.QUEUED;
+    }
+
+    /**
+     * The host picked a table: leave the queue and walk to {@code seat} of table {@code tableNumber}. A lost customer
+     * wanders off instead and has to be escorted to the table by a player.
+     */
+    public void walkToTable(int tableNumber, BlockPos seat, boolean lost) {
+        if (level().isClientSide) {
+            return;
+        }
+        queueSpot = null;
+        queueArrived = false;
+        setTableNumber(tableNumber);
+        assignedSeat = seat;
+        entityData.set(LOST, lost);
+        getNavigation().stop();
+        legTicks = 0;
+        stuckTicks = 0;
+        setState(lost ? CustomerState.LOST_WANDERING : CustomerState.WALKING_TO_TABLE);
     }
 
     /** Sets the seat this customer should walk to (WALKING_TO_TABLE). */
@@ -306,6 +344,8 @@ public class CustomerVillager extends PathfinderMob {
         switch (state()) {
             case WALKING_TO_TABLE:
                 return assignedSeat;
+            case QUEUED:
+                return queueArrived ? null : queueSpot;
             case ON_ERRAND:
                 return errandArrived ? null : errandTarget;
             case RETURNING:
@@ -370,6 +410,7 @@ public class CustomerVillager extends PathfinderMob {
         CustomerState st = state();
         switch (st) {
             case ARRIVING -> tickArriving();
+            case QUEUED -> tickQueued();
             case WALKING_TO_TABLE -> tickWalkingToTable();
             case ESCORTED -> tickEscorted();
             case SEATED -> tickSeated();
@@ -391,6 +432,25 @@ public class CustomerVillager extends PathfinderMob {
         }
         setState(isLost() ? CustomerState.LOST_WANDERING : CustomerState.WALKING_TO_TABLE);
         legTicks = 0;
+    }
+
+    private void tickQueued() {
+        if (queueSpot == null) {
+            queueArrived = true;
+            return;
+        }
+        if (queueArrived) {
+            getNavigation().stop();
+            return;
+        }
+        legTicks++;
+        if (near(queueSpot, 0.9) || stuckTicks > 100 || legTicks > 600) {
+            queueArrived = true;
+            getNavigation().stop();
+            if (!near(queueSpot, 2.5)) {
+                moveTo(queueSpot.getX() + 0.5, queueSpot.getY(), queueSpot.getZ() + 0.5, getYRot(), 0.0F);
+            }
+        }
     }
 
     private void tickWalkingToTable() {
@@ -493,6 +553,7 @@ public class CustomerVillager extends PathfinderMob {
 
     private void trackStuck(CustomerState st) {
         boolean walking = st == CustomerState.WALKING_TO_TABLE || st == CustomerState.RETURNING
+                || (st == CustomerState.QUEUED && !queueArrived)
                 || st == CustomerState.LEAVING || st == CustomerState.ESCORTED
                 || (st == CustomerState.ON_ERRAND && !errandArrived);
         double dx = getX() - lastX;
@@ -527,7 +588,8 @@ public class CustomerVillager extends PathfinderMob {
 
     private void handleHit(ServerPlayer player) {
         CustomerState st = state();
-        if (st == CustomerState.ESCORTED || st == CustomerState.LEAVING || st == CustomerState.ARRIVING) {
+        if (st == CustomerState.ESCORTED || st == CustomerState.LEAVING || st == CustomerState.ARRIVING
+                || st == CustomerState.QUEUED) {
             return;
         }
         if (isLost() || st == CustomerState.LOST_WANDERING) {
@@ -795,7 +857,7 @@ public class CustomerVillager extends PathfinderMob {
         entityData.define(STATE, CustomerState.ARRIVING.ordinal());
     }
 
-    private void setTableNumber(int number) {
+    public void setTableNumber(int number) {
         entityData.set(TABLE_NUMBER, number);
         updateName();
     }
@@ -809,6 +871,10 @@ public class CustomerVillager extends PathfinderMob {
     }
 
     private void updateName() {
+        if (tableNumber() <= 0) {
+            setCustomName(Component.literal("Waiting for a table").withStyle(ChatFormatting.AQUA));
+            return;
+        }
         setCustomName(Component.literal("Table " + tableNumber())
                 .withStyle(isUpset() ? ChatFormatting.RED : ChatFormatting.GOLD));
     }
@@ -884,6 +950,9 @@ public class CustomerVillager extends PathfinderMob {
         if (escortId != null) {
             tag.putUUID("Escort", escortId);
         }
+        if (queueSpot != null) {
+            tag.putLong("QueueSpot", queueSpot.asLong());
+        }
     }
 
     @Override
@@ -915,6 +984,7 @@ public class CustomerVillager extends PathfinderMob {
             }
         }
         escortId = tag.hasUUID("Escort") ? tag.getUUID("Escort") : null;
+        queueSpot = tag.contains("QueueSpot") ? BlockPos.of(tag.getLong("QueueSpot")) : null;
         updateName();
     }
 }

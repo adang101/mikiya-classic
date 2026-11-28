@@ -2,6 +2,7 @@ package com.mikiya.shabu.registry;
 
 import com.mikiya.shabu.MikiyaShabu;
 import com.mikiya.shabu.block.entity.BarBlockEntity;
+import com.mikiya.shabu.block.entity.CounterBlockEntity;
 import com.mikiya.shabu.block.entity.HotPotBlockEntity;
 import com.mikiya.shabu.block.entity.StationBlockEntity;
 import com.mikiya.shabu.block.entity.TableBlockEntity;
@@ -28,6 +29,10 @@ public final class ModBlockEntities {
     public static final RegistrySupplier<BlockEntityType<BarBlockEntity>> BAR = BLOCK_ENTITIES.register("bar",
             () -> BlockEntityType.Builder.of(BarBlockEntity::new,
                     ModBlocks.VEGGIE_BAR.get(), ModBlocks.DRINK_BAR.get()).build(null));
+
+    public static final RegistrySupplier<BlockEntityType<CounterBlockEntity>> COUNTER = BLOCK_ENTITIES.register("counter",
+            () -> BlockEntityType.Builder.of(CounterBlockEntity::new,
+                    ModBlocks.PASS_COUNTER.get(), ModBlocks.SERVICE_COUNTER.get()).build(null));
 
     private ModBlockEntities() {
     }

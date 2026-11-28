@@ -52,6 +52,9 @@ public final class SelfTest {
     private static final int MESS_DELAY = 300;
     private static final int DISH_DELAY = 200;
     private static final int PROGRESS_EVERY = 600;
+    private static final int HOST_DELAY = 100;
+    private static final int RING_DELAY = 60;
+    private static final int PASS_PICKUP_DELAY = 60;
 
     private final MinecraftServer server;
     private final List<ChunkPos> forcedChunks = new ArrayList<>();
@@ -66,11 +69,18 @@ public final class SelfTest {
     private final Map<Integer, Long> dirtySince = new HashMap<>();
     private final Map<UUID, Long> lostSince = new HashMap<>();
     private final Set<UUID> ushered = new HashSet<>();
+    private final Map<BlockPos, Long> passSeen = new HashMap<>();
     private final Map<Integer, TableState> lastStates = new HashMap<>();
     private final Map<TableState, Integer> finalStates = new EnumMap<>(TableState.class);
 
     // counters for the summary
-    private int groupsSpawned;
+    private int groupsQueued;
+    private int groupsSeatedHost;
+    private int groupsWalkedOut;
+    private int slipsRungIn;
+    private int dishesReady;
+    private int deliveriesFailed;
+    private int platesBussed;
     private int villagersSpawned;
     private int lostSpawned;
     private int seatedWalked;
@@ -178,12 +188,39 @@ public final class SelfTest {
         log("table {} state {} -> {}", t.number(), from, to);
     }
 
-    void onGroupSpawned(TableRuntime t, CustomerGroup g, int size, int lost) {
-        groupsSpawned++;
+    void onGroupQueued(CustomerGroup g, int size) {
+        groupsQueued++;
         villagersSpawned += size;
+        log("group queued size={} wants={}/{} queue={}", size, g.desiredTier(), g.desiredSoup(),
+                session == null ? 0 : session.hostQueue().size());
+    }
+
+    void onGroupSeatedByHost(TableRuntime t, CustomerGroup g, int size, int lost, long waitedTicks) {
+        groupsSeatedHost++;
         lostSpawned += lost;
-        log("group spawned table={} size={} lost={} wants={}/{}", t.number(), size, lost, g.desiredTier(),
-                g.desiredSoup());
+        log("group seated by host table={} size={} lost={} waited={}s", t.number(), size, lost,
+                String.format("%.1f", waitedTicks / 20.0));
+    }
+
+    void onWalkOut(CustomerGroup g) {
+        groupsWalkedOut++;
+        log("group WALKED OUT of the queue size={}", g.members().size());
+    }
+
+    void onRungIn(TableRuntime t, CustomerGroup g) {
+        slipsRungIn++;
+        log("order rung in table={}", t.number());
+    }
+
+    void onDishReady(int table, Item item) {
+        dishesReady++;
+        log("order up table={} item={} cleanPlates={}", table, FoodMenu.shortName(item),
+                session == null ? 0 : session.kitchen().cleanPlates());
+    }
+
+    void onPlatesBussed(int plates) {
+        platesBussed += plates;
+        log("plates bussed {} (clean pool {})", plates, session == null ? 0 : session.kitchen().cleanPlates());
     }
 
     void onSeated(TableRuntime t, CustomerGroup g, CustomerVillager v, @Nullable ServerPlayer usher, long ticksSinceSpawn) {
@@ -284,12 +321,20 @@ public final class SelfTest {
         }
         summarised = true;
         endCheck(s);
-        LOGGER.info(P + "SUMMARY {} groupsSpawned={} villagersSpawned={} lostSpawned={} seatedWalked={} "
+        KitchenRuntime k = s.kitchen();
+        LOGGER.info(P + "FRONT-OF-HOUSE groupsQueued={} groupsSeated={} groupsWalkedOut={} slipsRungIn={} "
+                        + "dishesCooked={} dishesOnPass={} plateStalls={} stallSeconds={} deliveries={} "
+                        + "deliveriesFailed={} platesBussed={} platesWashed={} cleanPlatesLeft={} "
+                        + "platesLost={} dishesLost={} queueLeft={}",
+                groupsQueued, groupsSeatedHost, groupsWalkedOut, slipsRungIn, k.dishesCooked(), dishesReady,
+                k.plateStalls(), k.stallTicks() / 20, s.deliveries(), deliveriesFailed, platesBussed,
+                k.platesWashed(), k.cleanPlates(), s.platesLost(), s.dishesLost(), s.hostQueue().size());
+        LOGGER.info(P + "SUMMARY {} groupsQueued={} villagersSpawned={} lostSpawned={} seatedWalked={} "
                         + "seatedUshered={} seatedFallback={} orders={} requests={} requestUnits={} "
                         + "requestsFilled={} errands={} errandsArrived={} messesCreated={} messesCleaned={} "
                         + "groupsLeft={} tablesCycled={} totalTips={} exceptions={} vanishedMembers={} "
                         + "buildMillis={} finalTableStates={}",
-                early ? "(ended early)" : "(completed)", groupsSpawned, villagersSpawned, lostSpawned, seatedWalked,
+                early ? "(ended early)" : "(completed)", groupsQueued, villagersSpawned, lostSpawned, seatedWalked,
                 seatedUshered, seatedFallback, orders, requests, requestUnits, requestsFilled, errands,
                 errandsArrived, messesCreated, messesCleaned, groupsLeft, tablesCycled, s.totalTips(), exceptions,
                 vanished, buildMillis, finalStates);
@@ -317,8 +362,19 @@ public final class SelfTest {
                     }
                 }
             }
-            LOGGER.info(P + "END-CHECK remainingCustomers={} remainingSeatEntities={} remainingMessBlocks={} {}",
-                    customers, seats, messes, customers + seats + messes == 0 ? "OK" : "LEFTOVERS");
+            int counterItems = 0;
+            java.util.List<BlockPos> counters = new ArrayList<>(s.layout().passCounters());
+            counters.addAll(s.layout().serviceCounters());
+            for (BlockPos p : counters) {
+                if (level.hasChunkAt(p) && level.getBlockEntity(p)
+                        instanceof com.mikiya.shabu.block.entity.CounterBlockEntity c && !c.isEmpty()) {
+                    counterItems++;
+                }
+            }
+            LOGGER.info(P + "END-CHECK remainingCustomers={} remainingSeatEntities={} remainingMessBlocks={} "
+                            + "remainingCounterItems={} {}",
+                    customers, seats, messes, counterItems,
+                    customers + seats + messes + counterItems == 0 ? "OK" : "LEFTOVERS");
         } catch (RuntimeException e) {
             noteException(e);
         }
@@ -342,8 +398,18 @@ public final class SelfTest {
             session = s;
         }
         try {
+            if (now % 20 == 0) {
+                autoHost(s, now);
+            }
+            if (now % 10 == 0) {
+                autoRunPass(s, now);
+            }
             for (TableRuntime t : s.tables()) {
                 CustomerGroup g = t.group();
+                if (t.state() == TableState.DINING && g != null && g.hasOrdered() && !g.isRungIn()
+                        && now - g.orderTakenAtTick() >= RING_DELAY) {
+                    s.ringIn(null, t, now);
+                }
                 if (t.state() == TableState.READY_TO_ORDER && g != null) {
                     Long since = readySince.get(t.number());
                     if (since != null && now - since >= ORDER_DELAY) {
@@ -366,17 +432,56 @@ public final class SelfTest {
                 for (TableRuntime t : s.tables()) {
                     c.merge(t.state(), 1, Integer::sum);
                 }
-                log("progress tables={} tips={} orders={} filled={} messes(open)={}", c, s.totalTips(), orders,
-                        requestsFilled, s.messes().size());
+                log("progress tables={} tips={} orders={} filled={} messes(open)={} queue={} cleanPlates={} "
+                                + "kitchenBacklog={}", c, s.totalTips(), orders, requestsFilled, s.messes().size(),
+                        s.hostQueue().size(), s.kitchen().cleanPlates(), s.kitchen().pendingDishes());
             }
         } catch (RuntimeException e) {
             noteException(e);
         }
     }
 
+    /** The bot host seats the longest waiting group at the first free table that fits once it waited a while. */
+    private void autoHost(GameSession s, long now) {
+        for (HostQueue.Entry e : new ArrayList<>(s.hostQueue().entries())) {
+            if (e.waited(now) < HOST_DELAY) {
+                continue;
+            }
+            for (TableRuntime t : s.freeTablesFor(e.group().members().size())) {
+                if (s.hostSeat(null, e.group().id(), t.number()) == null) {
+                    break;
+                }
+            }
+        }
+    }
+
+    /** The bot runner picks finished dishes off the pass after a short delay and delivers them. */
+    private void autoRunPass(GameSession s, long now) {
+        ServerLevel level = s.level();
+        for (BlockPos pos : s.layout().passCounters()) {
+            if (!level.hasChunkAt(pos) || !(level.getBlockEntity(pos)
+                    instanceof com.mikiya.shabu.block.entity.CounterBlockEntity c) || c.isEmpty()) {
+                passSeen.remove(pos);
+                continue;
+            }
+            long since = passSeen.computeIfAbsent(pos.immutable(), k -> now);
+            if (now - since < PASS_PICKUP_DELAY) {
+                continue;
+            }
+            passSeen.remove(pos);
+            net.minecraft.world.item.ItemStack dish = c.take();
+            String error = s.deliverPlatedDish(null, dish, now);
+            if (error != null) {
+                deliveriesFailed++;
+                log("delivery FAILED table={} ({})", com.mikiya.shabu.item.ServiceItems.table(dish), error);
+            }
+        }
+    }
+
     private void autoFulfil(GameSession s, TableRuntime t, CustomerGroup g, long now) {
         for (Order o : new ArrayList<>(g.orders())) {
-            if (!o.isFulfilled() && now - o.requestedAtTick() >= REQUEST_DELAY) {
+            // kitchen-made dishes reach the table through the pass (autoRunPass); only self-serve items are faked
+            if (!o.isFulfilled() && FoodMenu.isSelfServe(o.item()) && now - o.requestedAtTick() >= REQUEST_DELAY) {
                 while (!o.isFulfilled()) {
                     s.completeDelivery(null, t, g, o, now);
                 }
