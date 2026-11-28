@@ -2,6 +2,7 @@ package com.mikiya.shabu.menu;
 
 import com.mikiya.shabu.game.GameManager;
 import com.mikiya.shabu.structure.RestaurantGenerator;
+import com.mikiya.shabu.structure.RestaurantService;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
@@ -21,16 +22,20 @@ public class GameSetupMenu extends ChestMenu {
         BUILD, GAME
     }
 
-    private static final int MINUS = 11;
+    private static final int MINUS5 = 10;
+    private static final int MINUS1 = 11;
     private static final int COUNT = 13;
-    private static final int PLUS = 15;
+    private static final int PLUS1 = 15;
+    private static final int PLUS5 = 16;
     private static final int ACTION_A = 20;
     private static final int ACTION_B = 22;
     private static final int ACTION_C = 24;
 
+    private static final int DEFAULT_TABLES = 35;
+
     private final Container container;
     private final Mode mode;
-    private int tables = RestaurantGenerator.MIN_TABLES;
+    private int tables = DEFAULT_TABLES;
 
     private GameSetupMenu(int id, Inventory inventory, Container container, Mode mode) {
         super(MenuType.GENERIC_9x3, id, inventory, container, 3);
@@ -54,10 +59,14 @@ public class GameSetupMenu extends ChestMenu {
     private void refresh() {
         container.clearContent();
         if (mode == Mode.BUILD) {
-            container.setItem(MINUS, icon(Items.RED_DYE, "-5 tables"));
-            container.setItem(COUNT, icon(Items.PAPER, tables + " tables"));
-            container.setItem(PLUS, icon(Items.LIME_DYE, "+5 tables"));
-            container.setItem(ACTION_B, icon(Items.LIME_CONCRETE, "Build"));
+            container.setItem(MINUS5, icon(Items.RED_DYE, "-5 tables"));
+            container.setItem(MINUS1, icon(Items.ORANGE_DYE, "-1 table"));
+            ItemStack count = icon(Items.PAPER, tables + " tables");
+            count.setCount(Math.max(1, Math.min(64, tables)));
+            container.setItem(COUNT, count);
+            container.setItem(PLUS1, icon(Items.GREEN_DYE, "+1 table"));
+            container.setItem(PLUS5, icon(Items.LIME_DYE, "+5 tables"));
+            container.setItem(ACTION_B, icon(Items.LIME_CONCRETE, "Build here"));
         } else {
             container.setItem(ACTION_A, icon(Items.LIME_CONCRETE, "Start"));
             container.setItem(ACTION_B, icon(Items.RED_CONCRETE, "End early"));
@@ -69,26 +78,54 @@ public class GameSetupMenu extends ChestMenu {
     public void clicked(int slotId, int button, ClickType clickType, Player player) {
         if (slotId >= 0 && slotId < 27) {
             if (mode == Mode.BUILD) {
-                if (slotId == MINUS) {
-                    tables = RestaurantGenerator.clampTables(tables - 5);
-                } else if (slotId == PLUS) {
-                    tables = RestaurantGenerator.clampTables(tables + 5);
-                } else if (slotId == ACTION_B && player instanceof ServerPlayer sp) {
+                switch (slotId) {
+                    case MINUS5 -> tables = RestaurantGenerator.clampTables(tables - 5);
+                    case MINUS1 -> tables = RestaurantGenerator.clampTables(tables - 1);
+                    case PLUS1 -> tables = RestaurantGenerator.clampTables(tables + 1);
+                    case PLUS5 -> tables = RestaurantGenerator.clampTables(tables + 5);
+                    case ACTION_B -> {
+                        if (player instanceof ServerPlayer sp) {
+                            sp.closeContainer();
+                            String error = RestaurantService.build(sp, tables, true);
+                            if (error != null) {
+                                sp.displayClientMessage(Component.literal(error), false);
+                            }
+                        }
+                        return;
+                    }
+                    default -> {
+                    }
+                }
+            } else if (player instanceof ServerPlayer sp && sp.getServer() != null) {
+                GameManager manager = GameManager.get(sp.getServer());
+                if (slotId == ACTION_A) {
                     sp.closeContainer();
-                    sp.displayClientMessage(Component.literal("Restaurant generation is not available yet ("
-                            + tables + " tables selected)."), false);
+                    manager.startGame(sp);
+                    return;
+                } else if (slotId == ACTION_B) {
+                    sp.closeContainer();
+                    manager.stopGame(sp);
+                    return;
+                } else if (slotId == ACTION_C) {
+                    sp.closeContainer();
+                    manager.restartGame(sp);
                     return;
                 }
-            } else if (player instanceof ServerPlayer sp && sp.getServer() != null
-                    && (slotId == ACTION_A || slotId == ACTION_B || slotId == ACTION_C)) {
-                sp.closeContainer();
-                sp.displayClientMessage(Component.literal(GameManager.get(sp.getServer()).statusMessage()), false);
-                return;
             }
             refresh();
             return;
         }
         super.clicked(slotId, button, clickType, player);
+    }
+
+    @Override
+    public boolean canTakeItemForPickAll(ItemStack stack, net.minecraft.world.inventory.Slot slot) {
+        return false;
+    }
+
+    @Override
+    public boolean canDragTo(net.minecraft.world.inventory.Slot slot) {
+        return slot.container != container;
     }
 
     @Override
