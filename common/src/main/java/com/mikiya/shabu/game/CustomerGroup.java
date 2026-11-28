@@ -157,6 +157,7 @@ public class CustomerGroup {
 
     // ---------------------------------------------------------------- v2: queue / ordering pipeline
 
+    private float messPenalty;
     private long queuedAtTick;
     private int queuePatienceTicks = GameTuning.QUEUE_PATIENCE_TICKS;
     private boolean vip;
@@ -167,6 +168,15 @@ public class CustomerGroup {
     private boolean rungIn;
     private boolean orderLatePenalized;
     private boolean ringInLatePenalized;
+
+    /** Satisfaction already lost to messes (negative, bounded by GameTuning.MESS_PENALTY_CAP). */
+    public float messPenalty() {
+        return messPenalty;
+    }
+
+    public void addMessPenalty(float delta) {
+        messPenalty += delta;
+    }
 
     /** Tick the group joined the host queue. */
     public long queuedAtTick() {

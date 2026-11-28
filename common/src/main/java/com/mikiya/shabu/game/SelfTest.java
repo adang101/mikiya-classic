@@ -49,7 +49,7 @@ public final class SelfTest {
     private static final int ORDER_DELAY = 100;
     private static final int REQUEST_DELAY = 200;
     private static final int USHER_DELAY = 400;
-    private static final int MESS_DELAY = 300;
+    private static final int MESS_DELAY = 100;
     private static final int DISH_DELAY = 200;
     private static final int PROGRESS_EVERY = 600;
     private static final int HOST_DELAY = 100;
@@ -158,6 +158,7 @@ public final class SelfTest {
         for (TableRuntime t : session.tables()) {
             lastStates.put(t.number(), t.state());
         }
+        LOGGER.info(P + "chefs spawned: {}", session.chefIds().size());
         LOGGER.info(P + "START tables={} duration={}s stay={}s shift={} restaurantBuilt={} buildMillis={}",
                 session.tables().size(), seconds, session.stayTicks() / 20, session.shift(), built, buildMillis);
     }

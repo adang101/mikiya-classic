@@ -1243,7 +1243,14 @@ public class GameSession {
                     double dx = t.center().x - (pos.getX() + 0.5);
                     double dz = t.center().z - (pos.getZ() + 0.5);
                     if (dx * dx + dz * dz <= r2 && Math.abs(t.center().y - pos.getY()) < 6) {
-                        t.group().satisfaction().add(GameTuning.MESS_PER_SECOND);
+                        CustomerGroup mg = t.group();
+                        // short test games scale the per-second penalty so a mess hurts as much per stay as in a full game
+                        float delta = GameTuning.MESS_PER_SECOND * (GameTuning.STAY_TICKS / (float) stayTicks);
+                        delta = Math.max(delta, GameTuning.MESS_PENALTY_CAP - mg.messPenalty());
+                        if (delta < 0) {
+                            mg.addMessPenalty(delta);
+                            mg.satisfaction().add(delta);
+                        }
                     }
                 }
             }

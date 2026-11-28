@@ -44,7 +44,14 @@ public final class GameTuning {
     public static final float UPSET_HIT = -0.15F;
     public static final float EMPTY_BAR = -0.1F;
     public static final float FAST_SEATING = 0.05F;
-    public static final float MESS_PER_SECOND = -0.01F;
+    /**
+     * Satisfaction lost per second per uncleaned mess within {@link #MESS_RADIUS} of a seated table. It was -0.01 in
+     * v1, which makes a full 4 minute stay worth nothing as soon as a few spills stand around (v2 calibration, see
+     * DESIGN 14); it is capped per group by {@link #MESS_PENALTY_CAP}.
+     */
+    public static final float MESS_PER_SECOND = -0.0025F;
+    /** A group never loses more than this much satisfaction to messes (negative). */
+    public static final float MESS_PENALTY_CAP = -0.6F;
     public static final double MESS_RADIUS = 10.0;
 
     public static final int DIRTY_DISHES_MIN = 2;
