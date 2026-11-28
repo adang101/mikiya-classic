@@ -5,10 +5,15 @@ import com.mikiya.shabu.structure.RestaurantGenerator;
 import com.mikiya.shabu.structure.RestaurantService;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -33,6 +38,33 @@ public final class ShabuCommand {
                                     }
                                     return 1;
                                 })))
+                .then(Commands.literal("build").requires(src -> src.hasPermission(2))
+                        .then(Commands.argument("tables", IntegerArgumentType.integer(
+                                        RestaurantGenerator.MIN_TABLES, RestaurantGenerator.MAX_TABLES))
+                                .then(Commands.argument("pos", BlockPosArgument.blockPos())
+                                        .then(Commands.argument("facing", StringArgumentType.word())
+                                                .suggests((c, b) -> SharedSuggestionProvider.suggest(
+                                                        new String[]{"north", "south", "east", "west"}, b))
+                                                .executes(ctx -> {
+                                                    CommandSourceStack src = ctx.getSource();
+                                                    String f = StringArgumentType.getString(ctx, "facing");
+                                                    Direction dir = Direction.byName(f);
+                                                    if (dir == null || dir.getAxis().isVertical()) {
+                                                        src.sendFailure(Component.literal(
+                                                                "facing must be north, south, east or west"));
+                                                        return 0;
+                                                    }
+                                                    BlockPos pos = BlockPosArgument.getBlockPos(ctx, "pos");
+                                                    String error = RestaurantService.buildAt(src.getServer(), pos, dir,
+                                                            IntegerArgumentType.getInteger(ctx, "tables"));
+                                                    if (error != null) {
+                                                        src.sendFailure(Component.literal(error));
+                                                        return 0;
+                                                    }
+                                                    src.sendSuccess(() -> Component.literal("Restaurant built at "
+                                                            + pos.toShortString() + " facing " + dir.getName()), true);
+                                                    return 1;
+                                                })))))
                 .then(Commands.literal("demolish").requires(src -> src.hasPermission(2))
                         .executes(ctx -> {
                             String error = RestaurantService.demolish(ctx.getSource().getServer());

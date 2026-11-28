@@ -58,6 +58,47 @@ public final class RestaurantService {
         return null;
     }
 
+    /** Pre-flight checks shared by every build path. */
+    @Nullable
+    private static String checkCanBuildAt(ServerLevel level, BlockPos origin, GameManager manager) {
+        if (level.dimension() != Level.OVERWORLD) {
+            return "Restaurants can only be built in the Overworld.";
+        }
+        if (manager.layout() != null) {
+            return "A restaurant already exists in this world. Use /shabu demolish first.";
+        }
+        if (manager.isRunning()) {
+            return "A game is running.";
+        }
+        if (!RestaurantGenerator.fitsHeight(level, origin)) {
+            return "Not enough vertical space to build here.";
+        }
+        return null;
+    }
+
+    /**
+     * Console-friendly build: places the restaurant at {@code origin} (centre of the front wall, first air layer)
+     * extending towards {@code facing}.
+     *
+     * @return null on success, otherwise a human readable reason why nothing was built
+     */
+    @Nullable
+    public static String buildAt(net.minecraft.server.MinecraftServer server, BlockPos origin, Direction facing,
+                                 int tables) {
+        if (facing.getAxis().isVertical()) {
+            return "Facing must be north, south, east or west.";
+        }
+        ServerLevel level = server.overworld();
+        GameManager manager = GameManager.get(server);
+        String error = checkCanBuildAt(level, origin, manager);
+        if (error != null) {
+            return error;
+        }
+        RestaurantLayout layout = RestaurantGenerator.generate(level, origin, facing, tables);
+        manager.setLayout(layout);
+        return null;
+    }
+
     @Nullable
     private static ItemStack findDeed(ServerPlayer player) {
         for (ItemStack stack : player.getInventory().items) {
