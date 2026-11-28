@@ -131,3 +131,13 @@ Food (deliverables): `raw_beef_plate`, `raw_pork_plate`, `raw_chicken_plate`, `s
 ## 11. Assets
 
 `assets/mikiya/` blockstates, models, textures (16×16 PNGs, generated programmatically is fine), `lang/en_us.json`. Customer uses vanilla villager textures. Data: recipes, loot tables (decor blocks drop themselves), block tags (`minecraft:mineable/...`).
+
+## 12. Implementation notes (phase 3 deviations / details)
+
+- `TableState`: `CLEAN -> WAITING_FOR_GROUP -> SEATING -> READY_TO_ORDER -> DINING -> DIRTY -> CLEAN`. A group is spawned instantly (WAITING_FOR_GROUP is transient).
+- Arrivals: global stagger 3-6 s between groups; a table that became clean waits 5-15 s. All tunables are in `game/GameTuning`.
+- The first food request comes 5-15 s after the order is taken, then every 25-50 s. Outstanding requests are capped at 6 units.
+- Stay time starts when every member has been seated; if someone is still unseated 60 s after spawning the timer starts anyway with a -0.5 satisfaction penalty.
+- Only participants (players in the break room at start) can interact with tables and earn credit. A tip is only split among players who served the table; tables nobody served count as "missed".
+- Sessions do not survive server restarts: on server start leftover customers, messes and the `mikiya_tips` objective are cleaned (only in loaded chunks; remaining mess blocks are removed at the next game start/end).
+- `/shabu start [tables]` ignores the argument (tables are fixed at build time) and only prints a note when it differs.
