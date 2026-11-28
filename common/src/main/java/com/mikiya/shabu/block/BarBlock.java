@@ -64,4 +64,12 @@ public class BarBlock extends Block implements EntityBlock {
     public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
         return new BarBlockEntity(pos, state);
     }
+
+    /** Furniture is never walked over: keeps customers from climbing onto it. */
+    @Override
+    public boolean isPathfindable(net.minecraft.world.level.block.state.BlockState state,
+                                  net.minecraft.world.level.BlockGetter level, net.minecraft.core.BlockPos pos,
+                                  net.minecraft.world.level.pathfinder.PathComputationType type) {
+        return false;
+    }
 }

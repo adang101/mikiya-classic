@@ -51,7 +51,7 @@ public final class RestaurantGenerator {
 
     /** True when the build volume fits inside the world height. */
     public static boolean fitsHeight(ServerLevel level, BlockPos origin) {
-        return origin.getY() + RestaurantBlueprint.MIN_Y - 4 >= level.getMinBuildHeight()
+        return origin.getY() + RestaurantBlueprint.MIN_Y >= level.getMinBuildHeight()
                 && origin.getY() + RestaurantBlueprint.MAX_Y + 2 < level.getMaxBuildHeight();
     }
 

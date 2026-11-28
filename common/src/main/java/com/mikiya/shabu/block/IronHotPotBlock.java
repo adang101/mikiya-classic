@@ -40,4 +40,12 @@ public class IronHotPotBlock extends Block implements EntityBlock {
                                  BlockHitResult hit) {
         return GameEvents.onTableUse(level, pos, player, hand);
     }
+
+    /** Furniture is never walked over: keeps customers from climbing onto it. */
+    @Override
+    public boolean isPathfindable(net.minecraft.world.level.block.state.BlockState state,
+                                  net.minecraft.world.level.BlockGetter level, net.minecraft.core.BlockPos pos,
+                                  net.minecraft.world.level.pathfinder.PathComputationType type) {
+        return false;
+    }
 }

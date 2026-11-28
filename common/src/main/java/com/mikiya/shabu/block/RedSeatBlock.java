@@ -58,6 +58,16 @@ public class RedSeatBlock extends Block {
         return Shapes.or(BASE, back);
     }
 
+    /**
+     * Seats are never walked through: without this the path finder routes customers across the (non-full) seat
+     * blocks, where they get stuck on the backrest. The seat itself stays a valid walk target (closest node).
+     */
+    @Override
+    public boolean isPathfindable(BlockState state, BlockGetter level, BlockPos pos,
+                                  net.minecraft.world.level.pathfinder.PathComputationType type) {
+        return false;
+    }
+
     @Override
     public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand,
                                  BlockHitResult hit) {
