@@ -10,6 +10,8 @@ import net.minecraft.world.level.Level;
 
 /** Tiny invisible entity that seated customers ride. Removes itself when empty. */
 public class SeatEntity extends Entity {
+    private int emptyTicks;
+
     public SeatEntity(EntityType<?> type, Level level) {
         super(type, level);
         this.noPhysics = true;
@@ -22,9 +24,21 @@ public class SeatEntity extends Entity {
     @Override
     public void tick() {
         super.tick();
-        if (!level().isClientSide && getPassengers().isEmpty()) {
-            discard();
+        if (!level().isClientSide) {
+            if (getPassengers().isEmpty()) {
+                if (++emptyTicks > 2) {
+                    discard();
+                }
+            } else {
+                emptyTicks = 0;
+            }
         }
+    }
+
+    /** Passengers' feet are placed exactly at this entity's position. */
+    @Override
+    public double getPassengersRidingOffset() {
+        return 0.0;
     }
 
     @Override
