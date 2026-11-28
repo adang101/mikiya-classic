@@ -145,7 +145,10 @@ public final class RestaurantGenerator {
                 for (int z = (int) bounds.minZ; z < (int) bounds.maxZ; z++) {
                     for (int y = (int) bounds.minY; y < (int) bounds.maxY; y++) {
                         pos.set(x, y, z);
-                        if (!level.getBlockState(pos).isAir()) {
+                        if (y == (int) bounds.minY) {
+                            // the floor layer replaced the ground: leave stone, not a hole
+                            level.setBlock(pos, Blocks.STONE.defaultBlockState(), 2);
+                        } else if (!level.getBlockState(pos).isAir()) {
                             level.setBlock(pos, air, 2);
                         }
                     }
