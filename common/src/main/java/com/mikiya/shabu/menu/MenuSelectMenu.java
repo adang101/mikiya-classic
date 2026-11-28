@@ -82,29 +82,34 @@ public class MenuSelectMenu extends ChestMenu {
         container.clearContent();
         MenuTier[] tiers = MenuTier.values();
         for (int i = 0; i < tiers.length; i++) {
-            ItemStack icon = new ItemStack(i == 0 ? Items.IRON_INGOT : i == 1 ? Items.GOLD_INGOT : Items.DIAMOND);
-            icon.setHoverName(Component.literal((tiers[i] == tier ? "> " : "") + tiers[i].displayName()));
-            container.setItem(TIER_SLOTS[i], icon);
+            container.setItem(TIER_SLOTS[i], MenuIcons.icon(
+                    i == 0 ? Items.IRON_INGOT : i == 1 ? Items.GOLD_INGOT : Items.DIAMOND,
+                    (tiers[i] == tier ? "> " : "") + tiers[i].displayName(), tiers[i] == tier,
+                    tiers[i] == tier ? "Selected" : "Click to select"));
         }
         SoupBase[] soups = SoupBase.values();
         for (int i = 0; i < soups.length; i++) {
-            ItemStack icon = new ItemStack(Items.BOWL);
-            icon.setHoverName(Component.literal((soups[i] == soup ? "> " : "") + soups[i].displayName()));
-            container.setItem(SOUP_SLOTS[i], icon);
+            container.setItem(SOUP_SLOTS[i], MenuIcons.icon(Items.BOWL,
+                    (soups[i] == soup ? "> " : "") + soups[i].displayName(), soups[i] == soup,
+                    soups[i] == soup ? "Selected" : "Click to select"));
         }
-        ItemStack confirm = new ItemStack(Items.LIME_CONCRETE);
-        confirm.setHoverName(Component.literal("Confirm"));
-        container.setItem(CONFIRM_SLOT, confirm);
+        boolean ready = tier != null && soup != null;
+        container.setItem(CONFIRM_SLOT, MenuIcons.icon(ready ? Items.LIME_CONCRETE : Items.GRAY_CONCRETE, "Confirm", ready,
+                "Tier: " + (tier == null ? "(none)" : tier.displayName()),
+                "Soup: " + (soup == null ? "(none)" : soup.displayName()),
+                ready ? "Click to confirm" : "Select a tier and a soup first"));
         if (!wants.isEmpty()) {
-            ItemStack paper = new ItemStack(Items.PAPER);
-            paper.setHoverName(Component.literal(wants));
-            container.setItem(WANTS_SLOT, paper);
+            container.setItem(WANTS_SLOT, MenuIcons.icon(Items.PAPER, wants, false));
         }
     }
 
     @Override
     public void clicked(int slotId, int button, ClickType clickType, Player player) {
         if (slotId >= 0 && slotId < 27) {
+            if (!MenuIcons.isButtonClick(clickType)) {
+                MenuIcons.resync(this, player);
+                return;
+            }
             for (int i = 0; i < TIER_SLOTS.length; i++) {
                 if (slotId == TIER_SLOTS[i]) {
                     tier = MenuTier.values()[i];
@@ -123,9 +128,20 @@ public class MenuSelectMenu extends ChestMenu {
                 return;
             }
             refresh();
+            MenuIcons.resync(this, player);
             return;
         }
         super.clicked(slotId, button, clickType, player);
+    }
+
+    @Override
+    public boolean canTakeItemForPickAll(ItemStack stack, net.minecraft.world.inventory.Slot slot) {
+        return false;
+    }
+
+    @Override
+    public boolean canDragTo(net.minecraft.world.inventory.Slot slot) {
+        return slot.container != container;
     }
 
     @Override

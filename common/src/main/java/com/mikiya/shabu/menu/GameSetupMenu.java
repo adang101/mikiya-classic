@@ -57,9 +57,7 @@ public class GameSetupMenu extends ChestMenu {
     }
 
     private static ItemStack icon(net.minecraft.world.item.Item item, String name) {
-        ItemStack stack = new ItemStack(item);
-        stack.setHoverName(Component.literal(name));
-        return stack;
+        return MenuIcons.icon(item, name, false, "Click");
     }
 
     @Nullable
@@ -110,6 +108,10 @@ public class GameSetupMenu extends ChestMenu {
     @Override
     public void clicked(int slotId, int button, ClickType clickType, Player player) {
         if (slotId >= 0 && slotId < 27) {
+            if (!MenuIcons.isButtonClick(clickType)) {
+                MenuIcons.resync(this, player);
+                return;
+            }
             if (mode == Mode.BUILD) {
                 switch (slotId) {
                     case MINUS5 -> tables = RestaurantGenerator.clampTables(tables - 5);
@@ -153,6 +155,7 @@ public class GameSetupMenu extends ChestMenu {
                 }
             }
             refresh();
+            MenuIcons.resync(this, player);
             return;
         }
         super.clicked(slotId, button, clickType, player);

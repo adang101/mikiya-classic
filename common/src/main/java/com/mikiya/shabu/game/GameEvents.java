@@ -34,7 +34,7 @@ public final class GameEvents {
             if (player instanceof ServerPlayer sp && !sp.level().isClientSide && !sp.isSpectator()
                     && hand == InteractionHand.MAIN_HAND) {
                 GameSession s = running(sp.level());
-                if (s != null && isTableBlock(sp.level(), pos)) {
+                if (s != null && isTableBlock(sp.level(), pos) && ClickCooldown.tryAcquire(sp, "table_left", 12)) {
                     s.handleTableInteract(sp, pos, sp.getItemInHand(hand), true);
                 }
             }
@@ -68,13 +68,19 @@ public final class GameEvents {
 
     /** Called from the table / pot block {@code use()}. */
     public static InteractionResult onTableUse(Level level, BlockPos pos, Player player, InteractionHand hand) {
+        if (level.isClientSide) {
+            // swallow the click client-side while holding food so the item is not eaten/used locally
+            return FoodMenu.isFood(player.getItemInHand(hand).getItem()) ? InteractionResult.SUCCESS
+                    : InteractionResult.PASS;
+        }
         GameSession s = running(level);
         if (s == null || !(player instanceof ServerPlayer sp)) {
             return InteractionResult.PASS;
         }
         var held = sp.getItemInHand(hand);
-        if (hand == InteractionHand.MAIN_HAND && held.isEmpty() && !sp.getOffhandItem().isEmpty()) {
-            return InteractionResult.PASS; // let the offhand item be used instead
+        if (hand == InteractionHand.MAIN_HAND && !FoodMenu.isFood(held.getItem())
+                && FoodMenu.isFood(sp.getOffhandItem().getItem())) {
+            return InteractionResult.PASS; // let the offhand food be delivered instead (never both hands)
         }
         return s.handleTableInteract(sp, pos, held, false) ? InteractionResult.CONSUME : InteractionResult.PASS;
     }

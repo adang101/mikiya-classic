@@ -19,7 +19,10 @@ public final class CustomerEvents {
 
     public static void init() {
         InteractionEvent.LEFT_CLICK_BLOCK.register((player, hand, pos, direction) -> {
-            if (player instanceof ServerPlayer sp && sp.level().getBlockState(pos).is(ModBlocks.RED_SEAT.get())) {
+            if (player instanceof ServerPlayer sp && !sp.level().isClientSide
+                    && hand == net.minecraft.world.InteractionHand.MAIN_HAND
+                    && sp.level().getBlockState(pos).is(ModBlocks.RED_SEAT.get())
+                    && com.mikiya.shabu.game.ClickCooldown.tryAcquire(sp, "seat_left", 8)) {
                 tryUsher(sp, pos);
             }
             return EventResult.pass();
