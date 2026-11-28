@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/cube_all",
+  "textures": {
+    "all": "mikiya:block/food_station_raw_beef"
+  }
+}

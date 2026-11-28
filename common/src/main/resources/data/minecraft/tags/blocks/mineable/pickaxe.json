@@ -1,0 +1,25 @@
+{
+  "replace": false,
+  "values": [
+    "mikiya:shabu_wall",
+    "mikiya:gold_trim",
+    "mikiya:white_tile",
+    "mikiya:time_clock",
+    "mikiya:food_station_raw_beef",
+    "mikiya:food_station_raw_pork",
+    "mikiya:food_station_raw_chicken",
+    "mikiya:food_station_seafood",
+    "mikiya:food_station_fried_buns",
+    "mikiya:food_station_sushi",
+    "mikiya:food_station_soup",
+    "mikiya:food_station_utensils",
+    "mikiya:food_station_veggie_crate",
+    "mikiya:food_station_drink_crate",
+    "mikiya:iron_hot_pot",
+    "mikiya:restroom_marker",
+    "mikiya:entrance_marker",
+    "mikiya:break_room_marker",
+    "mikiya:spill",
+    "mikiya:dirty_dishes"
+  ]
+}

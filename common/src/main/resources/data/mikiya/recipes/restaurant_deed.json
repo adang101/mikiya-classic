@@ -1,0 +1,36 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "WCS",
+    "GPT",
+    " H "
+  ],
+  "key": {
+    "W": {
+      "item": "mikiya:shabu_wall"
+    },
+    "C": {
+      "item": "mikiya:cherry_accent"
+    },
+    "S": {
+      "item": "mikiya:red_seat"
+    },
+    "G": {
+      "item": "mikiya:gold_trim"
+    },
+    "P": {
+      "item": "minecraft:paper"
+    },
+    "T": {
+      "item": "mikiya:white_tile"
+    },
+    "H": {
+      "item": "mikiya:iron_hot_pot"
+    }
+  },
+  "result": {
+    "item": "mikiya:restaurant_deed",
+    "count": 1
+  }
+}

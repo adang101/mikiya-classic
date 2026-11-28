@@ -1,0 +1,38 @@
+package com.mikiya.shabu.game;
+
+import net.minecraft.world.item.Item;
+
+/** A single food request from a group. */
+public class Order {
+    private final Item item;
+    private int remaining;
+    private final long requestedAtTick;
+
+    public Order(Item item, int count, long requestedAtTick) {
+        this.item = item;
+        this.remaining = count;
+        this.requestedAtTick = requestedAtTick;
+    }
+
+    public Item item() {
+        return item;
+    }
+
+    public int remaining() {
+        return remaining;
+    }
+
+    public long requestedAtTick() {
+        return requestedAtTick;
+    }
+
+    public boolean isFulfilled() {
+        return remaining <= 0;
+    }
+
+    public void deliverOne() {
+        if (remaining > 0) {
+            remaining--;
+        }
+    }
+}

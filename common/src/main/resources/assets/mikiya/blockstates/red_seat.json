@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "mikiya:block/red_seat"
+    },
+    "facing=east": {
+      "model": "mikiya:block/red_seat",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "mikiya:block/red_seat",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "mikiya:block/red_seat",
+      "y": 270
+    }
+  }
+}
