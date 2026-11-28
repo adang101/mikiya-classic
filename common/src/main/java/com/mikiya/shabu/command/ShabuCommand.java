@@ -1,6 +1,7 @@
 package com.mikiya.shabu.command;
 
 import com.mikiya.shabu.game.GameManager;
+import com.mikiya.shabu.game.SelfTest;
 import com.mikiya.shabu.structure.RestaurantGenerator;
 import com.mikiya.shabu.structure.RestaurantService;
 import com.mojang.brigadier.CommandDispatcher;
@@ -65,6 +66,18 @@ public final class ShabuCommand {
                                                             + pos.toShortString() + " facing " + dir.getName()), true);
                                                     return 1;
                                                 })))))
+                .then(Commands.literal("selftest").requires(src -> src.hasPermission(2))
+                        .executes(ctx -> selftest(ctx.getSource(), RestaurantGenerator.MIN_TABLES,
+                                SelfTest.DEFAULT_SECONDS))
+                        .then(Commands.argument("tables", IntegerArgumentType.integer(
+                                        RestaurantGenerator.MIN_TABLES, RestaurantGenerator.MAX_TABLES))
+                                .executes(ctx -> selftest(ctx.getSource(),
+                                        IntegerArgumentType.getInteger(ctx, "tables"), SelfTest.DEFAULT_SECONDS))
+                                .then(Commands.argument("durationSeconds", IntegerArgumentType.integer(
+                                                SelfTest.MIN_SECONDS, SelfTest.MAX_SECONDS))
+                                        .executes(ctx -> selftest(ctx.getSource(),
+                                                IntegerArgumentType.getInteger(ctx, "tables"),
+                                                IntegerArgumentType.getInteger(ctx, "durationSeconds"))))))
                 .then(Commands.literal("demolish").requires(src -> src.hasPermission(2))
                         .executes(ctx -> {
                             String error = RestaurantService.demolish(ctx.getSource().getServer());
@@ -101,6 +114,12 @@ public final class ShabuCommand {
                     ctx.getSource().sendSuccess(() -> Component.literal(msg), false);
                     return 1;
                 })));
+    }
+
+    private static int selftest(CommandSourceStack src, int tables, int seconds) {
+        String error = GameManager.get(src.getServer()).startSelfTest(tables, seconds);
+        return result(src, error, "Self-test started (" + seconds + " s). Watch the log for [selftest] lines; "
+                + "stop early with /shabu stop.");
     }
 
     private static int start(CommandSourceStack src, Integer tables) throws CommandSyntaxException {

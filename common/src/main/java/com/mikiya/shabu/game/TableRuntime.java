@@ -18,6 +18,8 @@ public class TableRuntime {
     private final List<BlockPos> dishes = new ArrayList<>();
     private boolean checkDishes;
     private String lastLabel = "";
+    @Nullable
+    private StateListener stateListener;
 
     public TableRuntime(TableInfo info) {
         this.info = info;
@@ -48,7 +50,21 @@ public class TableRuntime {
     }
 
     public void setState(TableState state) {
+        TableState old = this.state;
         this.state = state;
+        if (stateListener != null && old != state) {
+            stateListener.changed(this, old, state);
+        }
+    }
+
+    /** Debug hook notified of every state change (developer self-test only). */
+    @FunctionalInterface
+    public interface StateListener {
+        void changed(TableRuntime table, TableState from, TableState to);
+    }
+
+    public void setStateListener(@Nullable StateListener listener) {
+        this.stateListener = listener;
     }
 
     @Nullable

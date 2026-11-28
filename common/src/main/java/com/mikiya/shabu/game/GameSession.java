@@ -13,6 +13,7 @@ import com.mikiya.shabu.structure.RestaurantLabels;
 import com.mikiya.shabu.structure.RestaurantLayout;
 import com.mikiya.shabu.structure.TableInfo;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -46,11 +47,14 @@ import net.minecraft.world.scores.Objective;
 import net.minecraft.world.scores.Scoreboard;
 import net.minecraft.world.scores.criteria.ObjectiveCriteria;
 import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** One 20-minute Shabu Rush game: owns the tables, groups, stats, boss bar and scoreboard. */
 public class GameSession {
     public static final int DURATION_TICKS = GameTuning.DURATION_TICKS;
     public static final String OBJECTIVE = "mikiya_tips";
+    private static final Logger LOGGER = LoggerFactory.getLogger("mikiya/game");
 
     private final MinecraftServer server;
     private final RestaurantLayout layout;
@@ -65,6 +69,19 @@ public class GameSession {
     private final Map<BlockPos, Long> barWarnings = new HashMap<>();
     private final ServerBossEvent bar = new ServerBossEvent(Component.literal("Shabu Rush"),
             BossEvent.BossBarColor.RED, BossEvent.BossBarOverlay.PROGRESS);
+
+    private final int durationTicks;
+    private final int stayTicks;
+    /** Non-null only in the developer self-test mode (see {@link SelfTest}); all hooks are guarded by it. */
+    @Nullable
+    private SelfTest debug;
+    private final List<PendingBreak> pendingBreaks = new ArrayList<>();
+    private final Map<UUID, Integer> missingSeconds = new HashMap<>();
+    private final Set<UUID> vanished = new HashSet<>();
+    private int errorCount;
+
+    private record PendingBreak(BlockPos pos, @Nullable UUID player, boolean tracked, boolean credit) {
+    }
 
     private int countdown = GameTuning.COUNTDOWN_TICKS;
     private int ticksElapsed;
@@ -81,8 +98,17 @@ public class GameSession {
     private final List<Component> lastResults = new ArrayList<>();
 
     public GameSession(MinecraftServer server, RestaurantLayout layout, List<ServerPlayer> players) {
+        this(server, layout, players, GameTuning.DURATION_TICKS);
+    }
+
+    /** @param durationTicks game length; stay time is scaled proportionally when it differs from the default */
+    public GameSession(MinecraftServer server, RestaurantLayout layout, List<ServerPlayer> players,
+                       int durationTicks) {
         this.server = server;
         this.layout = layout;
+        this.durationTicks = durationTicks;
+        this.stayTicks = durationTicks == GameTuning.DURATION_TICKS ? GameTuning.STAY_TICKS
+                : Math.max(400, (int) ((long) GameTuning.STAY_TICKS * durationTicks / GameTuning.DURATION_TICKS));
         for (ServerPlayer p : players) {
             participants.add(p.getUUID());
             leaderboard.setName(p.getUUID(), p.getGameProfile().getName());
@@ -98,6 +124,38 @@ public class GameSession {
 
     // ------------------------------------------------------------------ simple accessors
 
+    /** Attaches the developer self-test driver (selftest command only). */
+    void enableDebug(SelfTest selfTest) {
+        this.debug = selfTest;
+        for (TableRuntime t : tables) {
+            t.setStateListener(selfTest::onTableState);
+        }
+    }
+
+    @Nullable
+    SelfTest debug() {
+        return debug;
+    }
+
+    public RestaurantLayout layout() {
+        return layout;
+    }
+
+    public int stayTicks() {
+        return stayTicks;
+    }
+
+    /** Called by the manager when an exception escaped the session tick. */
+    void noteException(RuntimeException e) {
+        errorCount++;
+        if (debug != null) {
+            debug.noteException(e);
+        }
+        if (errorCount <= 5 || errorCount % 200 == 0) {
+            LOGGER.error("Exception in Shabu Rush session tick (#{})", errorCount, e);
+        }
+    }
+
     public ServerLevel level() {
         return server.overworld();
     }
@@ -107,7 +165,7 @@ public class GameSession {
     }
 
     public int ticksRemaining() {
-        return Math.max(0, DURATION_TICKS - ticksElapsed);
+        return Math.max(0, durationTicks - ticksElapsed);
     }
 
     public boolean isCountdown() {
@@ -140,6 +198,11 @@ public class GameSession {
 
     public List<TableRuntime> tables() {
         return tables;
+    }
+
+    /** Tracked mess blocks (spills, obstacles) with their creation tick. */
+    Map<BlockPos, Long> messes() {
+        return messes;
     }
 
     public int totalTips() {
@@ -216,6 +279,7 @@ public class GameSession {
         if (finished) {
             return;
         }
+        processPendingBreaks();
         if (countdown > 0) {
             tickCountdown();
             return;
@@ -224,15 +288,23 @@ public class GameSession {
         long now = ticksElapsed;
         spawnGroups(now);
         for (TableRuntime t : tables) {
-            tickTable(t, now);
+            try {
+                tickTable(t, now);
+            } catch (RuntimeException e) {
+                noteException(e);
+            }
+        }
+        if (debug != null) {
+            debug.tick(this, now);
         }
         if (ticksElapsed % 20 == 0) {
             perSecond(now);
         }
         if (ticksElapsed % 100 == 0) {
-            GameManager.discardStrayCustomers(level(), groupsById::containsKey);
+            GameManager.discardStrayCustomers(level(),
+                    v -> groupsById.containsKey(v.groupId()) && !vanished.contains(v.getUUID()));
         }
-        if (ticksElapsed >= DURATION_TICKS) {
+        if (ticksElapsed >= durationTicks) {
             finish(false);
         }
     }
@@ -293,15 +365,40 @@ public class GameSession {
 
         List<BlockPos> seats = new ArrayList<>(info.seatPositions());
         Collections.shuffle(seats, new java.util.Random(random.nextLong()));
-        for (int i = 0; i < size && i < seats.size(); i++) {
-            boolean lost = random.nextDouble() < GameTuning.LOST_CHANCE;
-            CustomerVillager v = CustomerVillager.spawn(level, spawnSpot(level, entrance), info.number(),
-                    group.id(), lost);
-            v.assignSeat(seats.get(i));
-            group.members().add(v.getUUID());
-            villagerSpawnTick.put(v.getUUID(), now);
+        int lostCount = 0;
+        try {
+            for (int i = 0; i < size && i < seats.size(); i++) {
+                boolean lost = random.nextDouble() < GameTuning.LOST_CHANCE;
+                CustomerVillager v = CustomerVillager.spawn(level, spawnSpot(level, entrance), info.number(),
+                        group.id(), lost);
+                v.assignSeat(seats.get(i));
+                group.members().add(v.getUUID());
+                villagerSpawnTick.put(v.getUUID(), now);
+                if (lost) {
+                    lostCount++;
+                }
+            }
+        } catch (RuntimeException e) {
+            // roll back so the table is not stuck in WAITING_FOR_GROUP forever
+            noteException(e);
+            for (UUID id : group.members()) {
+                Entity m = level.getEntity(id);
+                if (m != null) {
+                    m.discard();
+                }
+                villagerSpawnTick.remove(id);
+            }
+            groupsById.remove(group.id());
+            groups.remove(group);
+            t.setGroup(null);
+            t.setState(TableState.CLEAN);
+            t.setReadyAtTick(now + between(GameTuning.REARRIVAL_MIN, GameTuning.REARRIVAL_MAX));
+            return false;
         }
         t.setState(TableState.SEATING);
+        if (debug != null) {
+            debug.onGroupSpawned(t, group, group.members().size(), lostCount);
+        }
         refreshLabel(t, now);
         return true;
     }
@@ -331,6 +428,11 @@ public class GameSession {
     private void tickTable(TableRuntime t, long now) {
         switch (t.state()) {
             case SEATING, READY_TO_ORDER, DINING -> tickGroup(t, now);
+            case WAITING_FOR_GROUP -> {
+                if (t.group() == null) {
+                    t.setState(TableState.CLEAN);
+                }
+            }
             case DIRTY -> {
                 if (t.checkDishes()) {
                     checkDishes(t, now);
@@ -351,8 +453,11 @@ public class GameSession {
             g.setSeatedAtTick(now);
             g.satisfaction().add(-GameTuning.NEVER_SEATED_PENALTY);
             g.setNeverSeatedPenalty(true);
+            if (debug != null) {
+                debug.onSeatFallback(t, g, Math.max(0, g.members().size() - g.seated().size()));
+            }
         }
-        if (g.seatedAtTick() >= 0 && now >= g.seatedAtTick() + GameTuning.STAY_TICKS) {
+        if (g.seatedAtTick() >= 0 && now >= g.seatedAtTick() + stayTicks) {
             leaveGroup(t, now);
             return;
         }
@@ -395,6 +500,9 @@ public class GameSession {
             counts.merge(menu.get(random.nextInt(menu.size())), 1, Integer::sum);
         }
         counts.forEach((item, c) -> g.orders().add(new Order(item, c, now)));
+        if (debug != null) {
+            debug.onRequest(g, counts);
+        }
     }
 
     private void tickErrands(CustomerGroup g, long now) {
@@ -421,6 +529,9 @@ public class GameSession {
             };
             if (!targets.isEmpty()) {
                 v.sendOnErrand(type, targets.get(random.nextInt(targets.size())));
+                if (debug != null) {
+                    debug.onErrandStarted(g, v, type);
+                }
             }
         }
     }
@@ -459,6 +570,9 @@ public class GameSession {
                 v.leave();
             }
         }
+        if (debug != null) {
+            debug.onLeaving(t, g, tier, tip);
+        }
         g.setLeftAtTick(now);
         leaving.add(g);
         setSteaming(t.info(), false);
@@ -476,6 +590,15 @@ public class GameSession {
 
     private void distributeTip(TableRuntime t, CustomerGroup g, int tip) {
         List<UUID> servers = new ArrayList<>(g.servers());
+        if (debug != null) {
+            debug.onTip(t, g, tip, servers.size());
+            if (servers.isEmpty() && g.hasOrdered()) {
+                // no participants in self-test mode: count the tip so the run exercises the whole cycle
+                tablesServedCount++;
+                totalTips += tip;
+                return;
+            }
+        }
         if (servers.isEmpty()) {
             missedTables++;
             broadcastActionbar(Component.literal("Table " + t.number() + " left without being served!")
@@ -492,9 +615,11 @@ public class GameSession {
             leaderboard.addTip(id, amount);
             ServerPlayer p = server.getPlayerList().getPlayer(id);
             if (p != null) {
-                p.displayClientMessage(Component.literal("Table " + t.number() + " tipped you " + amount
-                        + " coins (satisfaction " + Math.round(g.satisfaction().get() * 100) + "%)")
-                        .withStyle(ChatFormatting.GOLD), true);
+                int pct = Math.max(0, Math.round(g.satisfaction().get() * 100));
+                p.displayClientMessage(Component.literal(amount > 0
+                        ? "Table " + t.number() + " tipped you " + amount + " coins (satisfaction " + pct + "%)"
+                        : "Table " + t.number() + " left no tip (satisfaction " + pct + "%)")
+                        .withStyle(amount > 0 ? ChatFormatting.GOLD : ChatFormatting.GRAY), true);
             }
         }
     }
@@ -521,7 +646,8 @@ public class GameSession {
         t.setCheckDishes(false);
         ServerLevel level = level();
         for (BlockPos p : t.dishes()) {
-            if (level.hasChunkAt(p) && level.getBlockState(p).getBlock() instanceof DirtyDishesBlock) {
+            // an unloaded chunk cannot be inspected: keep the table dirty until it is checked again
+            if (!level.hasChunkAt(p) || level.getBlockState(p).getBlock() instanceof DirtyDishesBlock) {
                 return;
             }
         }
@@ -547,14 +673,85 @@ public class GameSession {
                 checkDishes(t, now);
             }
         }
-        pruneLeaving(now);
-        if (ticksElapsed % 100 == 0) {
-            // refresh labels now and then in case a label entity was unloaded/respawned
-            for (TableRuntime t : tables) {
-                t.setLastLabel("");
-                refreshLabel(t, now);
+        for (TableRuntime t : tables) {
+            try {
+                reapMembers(t, now);
+            } catch (RuntimeException e) {
+                noteException(e);
             }
         }
+        pruneLeaving(now);
+        if (ticksElapsed % 100 == 0) {
+            // only touch labels whose entity vanished (unloaded/killed); rewriting all of them is needless churn
+            ServerLevel level = level();
+            for (TableRuntime t : tables) {
+                java.util.UUID label = t.info().labelEntity();
+                if (label == null || level.getEntity(label) == null) {
+                    t.setLastLabel("");
+                    refreshLabel(t, now);
+                }
+            }
+        }
+    }
+
+    /**
+     * Drops group members whose entity is gone (discarded, killed, lost to an unloaded chunk) for several seconds so
+     * a table can never wait forever for customers that no longer exist.
+     */
+    private void reapMembers(TableRuntime t, long now) {
+        CustomerGroup g = t.group();
+        if (g == null || !t.hasActiveGroup() || t.info().seatPositions().isEmpty()) {
+            return;
+        }
+        ServerLevel level = level();
+        if (!level.hasChunkAt(t.info().seatPositions().get(0))) {
+            return; // area not loaded: an absent entity proves nothing
+        }
+        boolean removedAny = false;
+        for (UUID id : new ArrayList<>(g.members())) {
+            Entity e = level.getEntity(id);
+            if (e instanceof CustomerVillager && !e.isRemoved()) {
+                missingSeconds.remove(id);
+                continue;
+            }
+            if (missingSeconds.merge(id, 1, Integer::sum) >= GameTuning.MEMBER_MISSING_SECONDS) {
+                missingSeconds.remove(id);
+                g.members().remove(id);
+                g.seated().remove(id);
+                g.nextErrandAt().remove(id);
+                villagerSpawnTick.remove(id);
+                vanished.add(id);
+                removedAny = true;
+                LOGGER.warn("Customer {} of table {} vanished; removed from its group", id, t.number());
+                if (debug != null) {
+                    debug.onMemberVanished(t, g, id);
+                }
+            }
+        }
+        if (!removedAny) {
+            return;
+        }
+        if (g.members().isEmpty()) {
+            if (t.state() == TableState.DINING) {
+                leaveGroup(t, now);
+            } else {
+                // nobody was ever served: abandon the group and free the table
+                g.setLeftAtTick(now);
+                groupsById.remove(g.id());
+                groups.remove(g);
+                t.setGroup(null);
+                setSteaming(t.info(), false);
+                markClean(t, now);
+            }
+            return;
+        }
+        if (g.seatedAtTick() < 0 && g.seated().size() >= g.members().size()) {
+            g.setSeatedAtTick(now);
+        }
+        if (t.state() == TableState.SEATING && !g.seated().isEmpty()) {
+            t.setState(TableState.READY_TO_ORDER);
+        }
+        refreshLabel(t, now);
     }
 
     private void tickMesses() {
@@ -741,26 +938,39 @@ public class GameSession {
         MenuSelectMenu.open(player, t.number(), wants, (sp, tier, soup) -> confirmOrder(sp, groupId, tier, soup));
     }
 
-    private void confirmOrder(ServerPlayer player, UUID groupId, MenuTier tier, SoupBase soup) {
+    /** @param player null only for the developer self-test (auto-confirm) */
+    void confirmOrder(@Nullable ServerPlayer player, UUID groupId, MenuTier tier, SoupBase soup) {
         CustomerGroup g = groupsById.get(groupId);
         TableRuntime t = g == null ? null : table(g.tableNumber());
         if (finished || t == null || t.group() != g || t.state() != TableState.READY_TO_ORDER) {
-            player.displayClientMessage(Component.literal("That order was already taken.")
-                    .withStyle(ChatFormatting.RED), true);
+            if (player != null) {
+                player.displayClientMessage(Component.literal("That order was already taken.")
+                        .withStyle(ChatFormatting.RED), true);
+            }
             return;
+        }
+        if (player != null && !participants.contains(player.getUUID())) {
+            return; // e.g. the player was removed from the game while the menu was open
         }
         long now = ticksElapsed;
         g.choose(tier, soup);
         boolean correct = tier == g.desiredTier() && soup == g.desiredSoup();
         g.satisfaction().add(correct ? GameTuning.MENU_CORRECT : GameTuning.MENU_WRONG);
-        g.servers().add(player.getUUID());
+        if (player != null) {
+            g.servers().add(player.getUUID());
+        }
         g.setNextOrderAt(now + between(GameTuning.FIRST_ORDER_MIN, GameTuning.FIRST_ORDER_MAX));
         t.setState(TableState.DINING);
         setSteaming(t.info(), true);
-        player.displayClientMessage(Component.literal(correct
-                ? "Table " + t.number() + ": perfect order!"
-                : "Table " + t.number() + ": that wasn't what they wanted...")
-                .withStyle(correct ? ChatFormatting.GREEN : ChatFormatting.RED), true);
+        if (debug != null) {
+            debug.onOrderTaken(t, g, tier, soup, correct);
+        }
+        if (player != null) {
+            player.displayClientMessage(Component.literal(correct
+                    ? "Table " + t.number() + ": perfect order!"
+                    : "Table " + t.number() + ": that wasn't what they wanted...")
+                    .withStyle(correct ? ChatFormatting.GREEN : ChatFormatting.RED), true);
+        }
         refreshLabel(t, now);
     }
 
@@ -784,19 +994,30 @@ public class GameSession {
         if (!player.getAbilities().instabuild) {
             held.shrink(1);
         }
+        long waited = completeDelivery(player, t, g, match, now);
+        player.displayClientMessage(Component.literal("Delivered to table " + t.number() + " ("
+                + String.format("%.1f", waited / 20.0) + "s)").withStyle(ChatFormatting.GREEN), true);
+    }
+
+    /** Applies one delivered unit of {@code match}; {@code player} is null only for the self-test. */
+    long completeDelivery(@Nullable ServerPlayer player, TableRuntime t, CustomerGroup g, Order match, long now) {
         long waited = now - match.requestedAtTick();
         match.deliverOne();
-        leaderboard.addDelivery(player.getUUID(), waited / 20.0);
-        g.servers().add(player.getUUID());
+        if (player != null) {
+            leaderboard.addDelivery(player.getUUID(), waited / 20.0);
+            g.servers().add(player.getUUID());
+        }
         if (waited < GameTuning.ON_TIME_TICKS && !match.lateApplied()) {
             g.satisfaction().add(GameTuning.DELIVERY_ON_TIME);
         }
         if (match.isFulfilled()) {
             g.orders().removeIf(Order::isFulfilled);
         }
-        player.displayClientMessage(Component.literal("Delivered to table " + t.number() + " ("
-                + String.format("%.1f", waited / 20.0) + "s)").withStyle(ChatFormatting.GREEN), true);
+        if (debug != null) {
+            debug.onDelivered(t, g, match.item(), waited);
+        }
         refreshLabel(t, now);
+        return waited;
     }
 
     // ------------------------------------------------------------------ customer hooks
@@ -809,6 +1030,10 @@ public class GameSession {
         }
         long now = ticksElapsed;
         boolean first = g.seated().add(v.getUUID());
+        if (debug != null && first) {
+            Long spawnedAt = villagerSpawnTick.get(v.getUUID());
+            debug.onSeated(t, g, v, usher, spawnedAt == null ? 0 : now - spawnedAt);
+        }
         if (usher != null && first) {
             Long spawned = villagerSpawnTick.get(v.getUUID());
             long ticks = spawned == null ? 0 : now - spawned;
@@ -842,6 +1067,9 @@ public class GameSession {
 
     public void onErrandArrived(CustomerVillager v, ErrandType type, BlockPos target) {
         CustomerGroup g = groupsById.get(v.groupId());
+        if (g != null && debug != null) {
+            debug.onErrandArrived(g, v, type);
+        }
         if (g == null || type == ErrandType.RESTROOM) {
             return;
         }
@@ -896,6 +1124,9 @@ public class GameSession {
 
     public void onMessCreated(BlockPos pos) {
         messes.put(pos.immutable(), (long) ticksElapsed);
+        if (debug != null) {
+            debug.onMessCreated(pos);
+        }
     }
 
     public void onLeft(CustomerVillager v) {
@@ -916,20 +1147,55 @@ public class GameSession {
         return true;
     }
 
-    public void onBlockBreak(ServerPlayer player, BlockPos pos, BlockState state) {
+    /**
+     * A mess block is about to be / was broken. {@code BlockEvent.BREAK} fires before the break and can still be
+     * cancelled by another mod, so nothing is credited here: the break is verified and credited on the next tick
+     * ({@link #processPendingBreaks()}). {@code player} is null for the developer self-test.
+     */
+    public void onBlockBreak(@Nullable ServerPlayer player, BlockPos pos, BlockState state) {
         if (!(state.getBlock() instanceof MessBlock) || finished) {
             return;
         }
-        messes.remove(pos);
+        boolean isDish = false;
         if (state.getBlock() instanceof DirtyDishesBlock) {
             for (TableRuntime t : tables) {
                 if (t.dishes().contains(pos)) {
+                    isDish = true;
                     t.setCheckDishes(true);
                 }
             }
         }
-        if (countdown <= 0 && participants.contains(player.getUUID())) {
-            leaderboard.addMessCleaned(player.getUUID());
+        boolean tracked = messes.containsKey(pos) || isDish;
+        boolean credit = countdown <= 0 && player != null && participants.contains(player.getUUID());
+        pendingBreaks.add(new PendingBreak(pos.immutable(), player == null ? null : player.getUUID(), tracked,
+                credit));
+    }
+
+    private void processPendingBreaks() {
+        if (pendingBreaks.isEmpty()) {
+            return;
+        }
+        List<PendingBreak> batch = new ArrayList<>(pendingBreaks);
+        pendingBreaks.clear();
+        ServerLevel level = level();
+        Set<BlockPos> done = new HashSet<>();
+        for (PendingBreak b : batch) {
+            if (!done.add(b.pos())) {
+                continue;
+            }
+            if (!level.hasChunkAt(b.pos()) || level.getBlockState(b.pos()).getBlock() instanceof MessBlock) {
+                continue; // the break was cancelled (or the block was replaced by another mess)
+            }
+            // each tracked mess is credited at most once: it is removed from the tracking map here
+            boolean wasTracked = messes.remove(b.pos()) != null || b.tracked();
+            if (wasTracked) {
+                if (b.credit() && b.player() != null) {
+                    leaderboard.addMessCleaned(b.player());
+                }
+                if (debug != null) {
+                    debug.onMessCleaned(b.pos(), b.player() != null);
+                }
+            }
         }
     }
 
@@ -946,7 +1212,7 @@ public class GameSession {
         }
         bar.setName(Component.literal("Shabu Rush - " + formatTime(ticksRemaining()) + " left · Tips: "
                 + totalTips));
-        bar.setProgress(Math.max(0.0F, Math.min(1.0F, ticksRemaining() / (float) DURATION_TICKS)));
+        bar.setProgress(Math.max(0.0F, Math.min(1.0F, ticksRemaining() / (float) durationTicks)));
     }
 
     /** Keeps the boss bar's player set equal to the participants that are currently online. */
@@ -1019,6 +1285,10 @@ public class GameSession {
         }
         finished = true;
         endedEarly = early;
+        pendingBreaks.clear();
+        if (debug != null) {
+            debug.onFinishing(this);
+        }
         bar.removeAllPlayers();
         removeScoreboard();
         cleanupWorld();
@@ -1027,6 +1297,9 @@ public class GameSession {
             for (Component line : lastResults) {
                 p.sendSystemMessage(line);
             }
+        }
+        if (debug != null) {
+            debug.onFinish(this, early);
         }
         title(Component.literal(early ? "Game ended" : "Time's up!").withStyle(ChatFormatting.GOLD),
                 Component.literal("Team tips: " + totalTips + " coins"), 10, 80, 20);
@@ -1046,6 +1319,8 @@ public class GameSession {
         groupsById.clear();
         leaving.clear();
         messes.clear();
+        missingSeconds.clear();
+        vanished.clear();
         for (TableRuntime t : tables) {
             t.setGroup(null);
             t.setState(TableState.CLEAN);

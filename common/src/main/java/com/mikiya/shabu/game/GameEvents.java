@@ -27,9 +27,12 @@ public final class GameEvents {
         CustomerHooks.set(new HookListener());
         TickEvent.SERVER_POST.register(server -> GameManager.get(server).tick());
         LifecycleEvent.SERVER_STARTED.register(server -> GameManager.get(server).onServerStarted());
+        LifecycleEvent.SERVER_STOPPING.register(server -> GameManager.get(server).onServerStopping());
 
         InteractionEvent.LEFT_CLICK_BLOCK.register((player, hand, pos, direction) -> {
-            if (player instanceof ServerPlayer sp && hand == InteractionHand.MAIN_HAND) {
+            // Architectury fires this on both logical sides; only the server-side player acts.
+            if (player instanceof ServerPlayer sp && !sp.level().isClientSide && !sp.isSpectator()
+                    && hand == InteractionHand.MAIN_HAND) {
                 GameSession s = running(sp.level());
                 if (s != null && isTableBlock(sp.level(), pos)) {
                     s.handleTableInteract(sp, pos, sp.getItemInHand(hand), true);
@@ -39,7 +42,8 @@ public final class GameEvents {
         });
 
         BlockEvent.BREAK.register((level, pos, state, player, xp) -> {
-            if (player != null) {
+            // BREAK is cancelable: never cancel it here, and let the session verify the break actually happened.
+            if (player != null && !level.isClientSide()) {
                 GameSession s = running(level);
                 if (s != null) {
                     s.onBlockBreak(player, pos, state);

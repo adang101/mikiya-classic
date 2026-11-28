@@ -141,3 +141,7 @@ Food (deliverables): `raw_beef_plate`, `raw_pork_plate`, `raw_chicken_plate`, `s
 - Only participants (players in the break room at start) can interact with tables and earn credit. A tip is only split among players who served the table; tables nobody served count as "missed".
 - Sessions do not survive server restarts: on server start leftover customers, messes and the `mikiya_tips` objective are cleaned (only in loaded chunks; remaining mess blocks are removed at the next game start/end).
 - `/shabu start [tables]` ignores the argument (tables are fixed at build time) and only prints a note when it differs.
+- `/shabu build <tables> <pos> <facing>` is the console variant of `/shabu build <tables>`.
+- Group members whose entity is missing for 15 s (while the table's chunk is loaded) are dropped from the group; a group with no members left is abandoned (SEATING/READY_TO_ORDER) or leaves normally (DINING), so tables never wait for vanished customers.
+- Mess clean credit is verified one tick after `BlockEvent.BREAK` (the event is cancelable) and each tracked mess is credited once.
+- `/shabu selftest [tables] [durationSeconds]` is a developer tool (game/SelfTest.java): a participant-less debug session with bot automation and `[selftest]` logging; see README.

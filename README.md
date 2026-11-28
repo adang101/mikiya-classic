@@ -67,4 +67,27 @@ At the end (or on `/shabu stop`) all customers and messes are removed and the re
 | `/shabu restart` | Stop, clean up and start again with whoever is in the break room |
 | `/shabu status` | Running state, time left, table states, total tips |
 | `/shabu leaderboard` | Current/last game and all-time records |
-| `/shabu build <tables>` / `/shabu demolish` | Ops: build or remove the restaurant |
+| `/shabu build <tables>` | Ops: build in front of you (player only) |
+| `/shabu build <tables> <pos> <facing>` | Ops, console usable: build with the front wall centre at `pos` (first air layer) extending towards `facing` (`north`/`south`/`east`/`west`) |
+| `/shabu demolish` | Ops: remove the restaurant |
+| `/shabu selftest [tables] [durationSeconds]` | Ops, console usable, developer tool (see below) |
+
+## Developer: automated self-test
+
+`/shabu selftest [tables] [durationSeconds]` (op level 2, works from the server console) plays a shortened game with
+**no players**: a bot confirms orders, fulfils requests, seats lost customers and breaks messes / dirty dishes through
+the normal game code paths, and every step is logged with a `[selftest]` prefix. Use it to verify the game loop on a
+dev server without anybody online. Defaults: 25 tables, 300 s (stay time is scaled proportionally, 300 s game = 60 s
+stays). It is not available in normal play.
+
+Steps on a dedicated dev server (accept the EULA yourself first):
+
+1. Start the server with the mod (Fabric, Forge or NeoForge jar plus Architectury API; Fabric also needs Fabric API) and wait for `Done`.
+2. In the server console run `shabu selftest` (or e.g. `shabu selftest 25 120` for a 2 minute run).
+   - If no restaurant exists it is built at world spawn + 40 blocks along +X (surface height), facing east, and the build time is logged. If one exists it is reused (`tables` is ignored). To build one yourself first: `shabu build 25 100 64 0 east`.
+   - The restaurant's chunks are force-loaded for the run so it keeps ticking with nobody online; they are released when it ends.
+3. Watch the log: `grep '\[selftest\]' logs/latest.log` (or `tail -f`). Automation delays: orders confirmed 5 s after "Ready to order", requests fulfilled 10 s after they appear, lost customers seated after 20 s, messes broken after 15 s, dirty dishes after 10 s. A progress line is logged every 30 s.
+4. The run ends by itself after the duration (or earlier with `shabu stop`). The last line is
+   `[selftest] SUMMARY ... groupsSpawned=.. seatedWalked=.. seatedUshered=.. seatedFallback=.. orders=.. requestsFilled=.. messesCreated=.. messesCleaned=.. tablesCycled=.. totalTips=.. exceptions=..`.
+   A healthy run has `exceptions=0`, `seatedFallback=0`, `tablesCycled > 0` and `totalTips > 0`.
+5. Clean up with `shabu demolish` if you want the restaurant gone. If the server crashed during a run, release leftover forced chunks with `forceload remove all`.

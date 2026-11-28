@@ -50,6 +50,8 @@ public final class GameTuning {
     public static final int DIRTY_DISHES_MIN = 2;
     public static final int DIRTY_DISHES_MAX = 4;
     public static final int FORCE_DISCARD_AFTER_LEAVE = 1800;
+    /** Seconds a group member's entity may be missing (in a loaded area) before it is dropped from its group. */
+    public static final int MEMBER_MISSING_SECONDS = 15;
 
     private GameTuning() {
     }

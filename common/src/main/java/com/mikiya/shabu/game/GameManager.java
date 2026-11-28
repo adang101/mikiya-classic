@@ -88,12 +88,23 @@ public class GameManager {
     public void tick() {
         tickCounter++;
         if (session != null && !session.isFinished()) {
-            session.tick();
+            try {
+                session.tick();
+            } catch (RuntimeException e) {
+                session.noteException(e); // never let a game bug take the whole server down
+            }
         } else if (tickCounter % 100 == 0) {
             MinecraftServer srv = server.get();
             if (srv != null && layout() != null) {
-                discardStrayCustomers(srv.overworld(), id -> false);
+                discardStrayCustomers(srv.overworld(), v -> false);
             }
+        }
+    }
+
+    /** Server shutdown: end a running developer self-test so its force-loaded chunks are released. */
+    public void onServerStopping() {
+        if (session != null && !session.isFinished() && session.debug() != null) {
+            session.finish(true);
         }
     }
 
@@ -154,6 +165,38 @@ public class GameManager {
             issuer.displayClientMessage(Component.literal("Note: the table count is fixed when the restaurant is built ("
                     + layout.tables().size() + " tables); ignoring " + tablesArg + "."), false);
         }
+        return null;
+    }
+
+    /**
+     * Developer self-test: builds a restaurant if none exists, force-loads its chunks and starts a session without
+     * participants. Console usable. See {@link SelfTest}.
+     *
+     * @return null on success, otherwise the reason it could not start
+     */
+    @Nullable
+    public String startSelfTest(int tables, int seconds) {
+        MinecraftServer srv = server.get();
+        if (srv == null) {
+            return "Server not available.";
+        }
+        if (isRunning()) {
+            return "A game is already running.";
+        }
+        SelfTest test = new SelfTest(srv);
+        String error = test.prepareRestaurant(this, tables);
+        if (error != null) {
+            return error;
+        }
+        RestaurantLayout layout = layout();
+        if (layout == null || layout.tables().isEmpty()) {
+            return "There is no restaurant.";
+        }
+        test.forceLoad(layout);
+        cleanupRestaurant(srv, layout);
+        session = new GameSession(srv, layout, List.of(), seconds * 20);
+        session.enableDebug(test);
+        test.started(session, seconds);
         return null;
     }
 
@@ -324,10 +367,10 @@ public class GameManager {
     }
 
     /** Discards loaded customers whose group is not known to {@code known}. */
-    public static void discardStrayCustomers(ServerLevel level, Predicate<UUID> known) {
+    public static void discardStrayCustomers(ServerLevel level, Predicate<CustomerVillager> known) {
         List<CustomerVillager> strays = new ArrayList<>();
         for (CustomerVillager v : level.getEntities(EntityTypeTest.forClass(CustomerVillager.class), e -> true)) {
-            if (!known.test(v.groupId())) {
+            if (!known.test(v)) {
                 strays.add(v);
             }
         }
