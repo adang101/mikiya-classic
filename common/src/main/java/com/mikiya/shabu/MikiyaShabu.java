@@ -26,6 +26,8 @@ public final class MikiyaShabu {
         ModCreativeTab.TABS.register();
 
         EntityAttributeRegistry.register(ModEntities.CUSTOMER_VILLAGER, CustomerVillager::createAttributes);
+        EntityAttributeRegistry.register(ModEntities.CHEF_VILLAGER, com.mikiya.shabu.entity.ChefVillager::createAttributes);
+        com.mikiya.shabu.net.ShabuNetwork.init();
 
         com.mikiya.shabu.entity.CustomerEvents.init();
         com.mikiya.shabu.game.GameEvents.init();

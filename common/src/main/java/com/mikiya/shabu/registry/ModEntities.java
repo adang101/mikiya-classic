@@ -19,6 +19,12 @@ public final class ModEntities {
                     .clientTrackingRange(10)
                     .build("customer_villager"));
 
+    public static final RegistrySupplier<EntityType<com.mikiya.shabu.entity.ChefVillager>> CHEF_VILLAGER = ENTITIES.register("chef_villager",
+            () -> EntityType.Builder.of(com.mikiya.shabu.entity.ChefVillager::new, MobCategory.MISC)
+                    .sized(0.6F, 1.95F)
+                    .clientTrackingRange(10)
+                    .build("chef_villager"));
+
     public static final RegistrySupplier<EntityType<SeatEntity>> SEAT = ENTITIES.register("seat",
             () -> EntityType.Builder.<SeatEntity>of(SeatEntity::new, MobCategory.MISC)
                     .sized(0.01F, 0.01F)

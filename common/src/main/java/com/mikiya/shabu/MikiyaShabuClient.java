@@ -23,6 +23,8 @@ public final class MikiyaShabuClient {
     public static void initEarly() {
         EntityRendererRegistry.register(ModEntities.CUSTOMER_VILLAGER, CustomerRenderer::new);
         EntityRendererRegistry.register(ModEntities.SEAT, NoopRenderer::new);
+        EntityRendererRegistry.register(ModEntities.CHEF_VILLAGER, com.mikiya.shabu.client.ChefRenderer::new);
+        com.mikiya.shabu.client.hud.ShabuHud.init();
     }
 
     /** Block render layers; on Forge this runs from enqueueWork on the main thread. */
