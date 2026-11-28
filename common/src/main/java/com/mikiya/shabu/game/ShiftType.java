@@ -2,9 +2,9 @@ package com.mikiya.shabu.game;
 
 /** Difficulty presets chosen at the Time Clock (DESIGN.md 13.3). All values are plain data. */
 public enum ShiftType {
-    LUNCH("Lunch", 0x7EC850, 160, 280, 1.5, false, false, 0, 0, 0.75),
+    LUNCH("Lunch", 0x7EC850, 160, 280, 1.5, false, false, 0, 0, 1.0),
     DINNER_RUSH("Dinner Rush", 0xFFB030, 100, 200, 1.0, true, false, 1, 2, 1.0),
-    WEEKEND_MADNESS("Weekend Madness", 0xE04040, 60, 120, 0.7, true, true, 2, 4, 1.3);
+    WEEKEND_MADNESS("Weekend Madness", 0xE04040, 60, 120, 0.7, true, true, 2, 4, 1.0);
 
     public static final ShiftType DEFAULT = DINNER_RUSH;
 

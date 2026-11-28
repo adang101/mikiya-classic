@@ -4,23 +4,24 @@ package com.mikiya.shabu.game;
  * End-of-shift star rating (DESIGN.md 13.2). Formula:
  * <pre>
  * base       = tipsPerTable(shift) * tables * (1 + 0.15 * (players - 1)) * shift.starThresholdMultiplier
- * thresholds = { 35%, 60%, 85%, 110% } of base   (1 star, 2 stars, 3 stars, hidden 4th star)
+ * thresholds = { 25%, 50%, 80%, 110% } of base   (1 star, 2 stars, 3 stars, hidden 4th star)
  * stars      = number of thresholds reached by totalTips (0..4)
  * </pre>
- * tipsPerTable is the expected tips one table earns over a 20 minute shift (LUNCH 60, DINNER_RUSH 90,
- * WEEKEND_MADNESS 110) before the shift multiplier. Pure logic.
+ * tipsPerTable is calibrated with the self-test bot (25 tables, full 20 minute shifts: Lunch 536,
+ * Dinner Rush 738, Weekend Madness 860 tips per table, combo mostly x4, divided by 0.95) so a perfect bot lands on 3
+ * stars; the shift multiplier is 1.0 (difficulty is already in tipsPerTable). Pure logic.
  */
 public final class StarRating {
-    public static final double[] FRACTIONS = {0.35, 0.60, 0.85, 1.10};
+    public static final double[] FRACTIONS = {0.25, 0.50, 0.80, 1.10};
 
     private StarRating() {
     }
 
     public static double tipsPerTable(ShiftType shift) {
         return switch (shift) {
-            case LUNCH -> 60;
-            case DINNER_RUSH -> 90;
-            case WEEKEND_MADNESS -> 110;
+            case LUNCH -> 565;
+            case DINNER_RUSH -> 780;
+            case WEEKEND_MADNESS -> 900;
         };
     }
 
