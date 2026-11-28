@@ -145,3 +145,57 @@ Food (deliverables): `raw_beef_plate`, `raw_pork_plate`, `raw_chicken_plate`, `s
 - Group members whose entity is missing for 15 s (while the table's chunk is loaded) are dropped from the group; a group with no members left is abandoned (SEATING/READY_TO_ORDER) or leaves normally (DINING), so tables never wait for vanished customers.
 - Mess clean credit is verified one tick after `BlockEvent.BREAK` (the event is cancelable) and each tracked mess is credited once.
 - `/shabu selftest [tables] [durationSeconds]` is a developer tool (game/SelfTest.java): a participant-less debug session with bot automation and `[selftest]` logging; see README.
+
+---
+
+## 13. v2 — "Overcooked, but Front of House"
+
+Goal: turn the restaurant into a frantic, co-op, Overcooked-style shift where the players are **front-of-house staff** (host, server, runner, busser). The kitchen is run by NPC chefs behind the pass and is never controlled by players. Everything in §1–§12 still applies unless it is overridden here.
+
+### 13.1 Core loop (replaces "grab anything from infinite food stations")
+1. **Host stand**: groups arrive and **queue at the Host Stand** (a `host_stand` block near the entrance) with a patience meter. A player hits/right-clicks the host stand → a chest menu lists the queue (group size, tier badge for VIP) and the free CLEAN tables that have enough seats. The player picks a group and a table, and the group walks there. Picking a table too small is impossible; seating fast gives a bonus. If queue patience runs out, the group walks out (missed table, combo reset). The existing "lost villager" mechanic stays: lost members break off on the way.
+2. **Take the order** at the table (existing tier + soup menu). This prints an **order ticket**.
+3. **Ring it in at the POS** (`pos_terminal` block, 1–2 in the dining hall): the player who took the order carries an `order_slip` item (named "Table N · Gold · Tom Yum"). Using it on a POS sends it to the kitchen. Until it is rung in, the kitchen does nothing for that table.
+4. **Kitchen (NPC, automatic)**: each rung-in request is cooked for a few seconds per item (`GameTuning.COOK_TICKS_*`). Cooking needs a **clean plate** from the plate stack. If there are none, the kitchen stalls and the pass shows "NO CLEAN PLATES!".
+5. **Pass / "Order up!"**: finished dishes appear on the **Pass** (`pass_counter` blocks along the kitchen window) as plated items tagged for a table, e.g. `plated_dish` with NBT `{table:7, item:"raw_beef_plate"}` named "Table 7 · Beef". They are shown on the counter (BlockEntityRenderer) with a bell "ding". A player picks up a plate by right-clicking the counter.
+6. **Run it**: deliver to the right table (right-click the table or pot). The wrong table gets an actionbar error and the plate is kept.
+7. **Soup refills, utensils and drinks** are self-serve items from the side station (the existing food stations for `soup_refill` and `utensils`, plus the bars). They are requested like any other item, but don't need the kitchen.
+8. **Bussing (dish loop)**: when a group leaves, the dirty dishes on the table must be **picked up** (breaking/hitting a dirty_dishes block gives a `dirty_plate_stack` item instead of destroying it) and **dropped at the Dish Return** (`dish_return` block by the kitchen). Returned plates are washed by the NPC kitchen after a delay and refill the clean plate stack. The table becomes CLEAN once its dishes are gone. Plates are a finite resource (e.g. 6 × tables at start), so a backlog of dirty tables starves the kitchen.
+
+### 13.2 Overcooked-style constraints
+- **Hands are full**: a player can carry at most **2** plated dishes / dirty plate stacks at once (counted across the inventory). A **serving tray** (`serving_tray` item, kept in the offhand, from a tray rack in the kitchen) raises that to **4**, but it slows walking slightly (−10% speed attribute modifier while held). Pickups past the limit are refused with the actionbar message "Your hands are full!". Gameplay items can't be stored in chests (no hoarding): plated dishes despawn from containers and are dropped if the player leaves the restaurant bounds.
+- **Service counters** (`service_counter` blocks, plenty around the dining hall and the pass): right-click puts the held gameplay item on the counter (1 item, rendered on top), and right-click with an empty hand picks it up. This enables Overcooked-style hand-offs between teammates. Plain dropping with Q also works, but dropped plates "break" after 10 s (they become a mess and the dish counts as lost).
+- **Order tickets with patience**: every outstanding request (order taking, ring-in, each food request, cleaning) has a patience timer. Tickets are shown on a **ticket rail HUD** at the top of the screen (client overlay): table number, item icons, and a timer bar going green → yellow → red, with a shake when nearly expired. The table label and the villagers' name tags also show a small patience bar.
+- **Tip combo** (as in Overcooked): consecutive on-time deliveries raise a team **combo multiplier ×1 → ×2 → ×3 → ×4** (every 3 on-time deliveries). A late or expired ticket, a walk-out, or an upset hit resets it. Tips are multiplied by the current combo when a group pays. The combo is shown on the HUD.
+- **Star rating**: at the end of the shift the team gets **1–3 stars** (plus a hidden 4th) from total tips against thresholds scaled by table count and player count. It's shown with a big title, fireworks for 3 stars, and stored per restaurant + shift as the best stars and score.
+
+### 13.3 Shifts (difficulty presets, chosen at the Time Clock)
+| Shift | Arrival rate | Patience | Events |
+|---|---|---|---|
+| **Lunch** (easy) | slow | long | none |
+| **Dinner Rush** (normal, default) | medium | normal | 1–2 rush waves |
+| **Weekend Madness** (hard) | fast | short | rush waves, VIP tables, birthday table, health inspector, spill storms |
+
+Every shift is 20 minutes (configurable for selftest).
+
+### 13.4 Chaos events (announced with a title and a sound)
+- **Rush Hour!** — 3–5 groups arrive at the host stand within 20 s.
+- **VIP table** — a Diamond group with a gold name tag, short patience, and a 2× tip.
+- **Birthday!** — the table requests a `birthday_cake` from the pass (the kitchen bakes it 20 s after ring-in) and the server must deliver it within 60 s; delivering it plays music and gives a big tip bonus.
+- **Health inspector** — a special villager (no table, clipboard name tag "Inspector") walks the dining hall for 60 s. Every uncleaned mess within 6 blocks of him costs a large team penalty, and a clean pass at the end gives a bonus.
+- **Spill storm** — for 30 s every errand walk has a 70% mess chance.
+
+### 13.5 HUD and networking
+- Use Architectury `NetworkManager` S2C packets (`net/` package): `TicketRailPacket` (list of tickets: id, table, kind, item ids, remaining/total ticks, flags), `ShiftStatusPacket` (time left, combo, tips, star thresholds, clean plates left, queue length), and `EventBannerPacket`. Send them to participants each second, and immediately on change.
+- Client overlay via Architectury `ClientGuiEvent.RENDER_HUD`: a ticket rail across the top (up to 8 cards, most urgent first), with combo/tips/plates/queue in the top-right and the clock. Keep it readable at GUI scale 2–4.
+- The existing boss bar stays as a fallback clock (or is removed if the HUD is present). The sidebar scoreboard stays.
+
+### 13.6 Leaderboard additions
+Existing categories, plus: **Most dishes run** (deliveries), **Most tables seated** (host), **Most plates bussed**, and the team's **best stars per shift**.
+
+### 13.7 Layout changes (`RestaurantGenerator`)
+- Add a host stand at the entrance with a 2-block-wide queue lane in front of it.
+- Add 1–2 POS terminals in the dining hall.
+- The kitchen window becomes a run of `pass_counter`s (the players' side faces the dining hall) with the NPC chef area behind it. Players cannot enter the cooking area: there is a counter barrier, but the break room is still reachable through a staff corridor.
+- Add a dish return window next to the pass, a tray rack, the side station (soup refill and utensils), and service counters scattered along the aisles (≥1 per 4 tables).
+- NPC chefs: 2–4 non-interactive `ChefVillager` entities (villager model with a white overlay/hat tint) shuffle behind the pass for flavour (simple wander in the cook area).
