@@ -30,6 +30,15 @@ public class RestaurantLayout {
     private BlockPos timeClock;
     @Nullable
     private AABB diningArea;
+    @Nullable
+    private BlockPos hostStand;
+    private final List<BlockPos> queueSlots = new ArrayList<>();
+    private final List<BlockPos> posTerminals = new ArrayList<>();
+    private final List<BlockPos> passCounters = new ArrayList<>();
+    private final List<BlockPos> serviceCounters = new ArrayList<>();
+    private final List<BlockPos> dishReturns = new ArrayList<>();
+    private final List<BlockPos> trayRacks = new ArrayList<>();
+    private final List<BlockPos> sideStations = new ArrayList<>();
 
     public RestaurantLayout(BlockPos origin, Direction facing) {
         this.origin = origin;
@@ -115,6 +124,50 @@ public class RestaurantLayout {
         this.diningArea = diningArea;
     }
 
+    /** The host stand block (groups queue in front of it); null in layouts built before v2. */
+    @Nullable
+    public BlockPos hostStand() {
+        return hostStand;
+    }
+
+    public void setHostStand(@Nullable BlockPos hostStand) {
+        this.hostStand = hostStand;
+    }
+
+    /**
+     * Base positions of the queue slots at the host stand. A slot covers the 2x2 floor cells starting at the base
+     * position and extending to the layout's right (clockwise of facing) and forward directions.
+     */
+    public List<BlockPos> queueSlots() {
+        return queueSlots;
+    }
+
+    public List<BlockPos> posTerminals() {
+        return posTerminals;
+    }
+
+    /** Pass counters along the kitchen window (the kitchen places finished dishes here). */
+    public List<BlockPos> passCounters() {
+        return passCounters;
+    }
+
+    public List<BlockPos> serviceCounters() {
+        return serviceCounters;
+    }
+
+    public List<BlockPos> dishReturns() {
+        return dishReturns;
+    }
+
+    public List<BlockPos> trayRacks() {
+        return trayRacks;
+    }
+
+    /** Side station blocks (soup refill, utensils, veggie crate, drink crate). */
+    public List<BlockPos> sideStations() {
+        return sideStations;
+    }
+
     @Nullable
     public TableInfo tableByNumber(int number) {
         for (TableInfo t : tables) {
@@ -174,6 +227,16 @@ public class RestaurantLayout {
         putPosList(tag, "restrooms", restrooms);
         putPosList(tag, "veggieBars", veggieBars);
         putPosList(tag, "drinkBars", drinkBars);
+        if (hostStand != null) {
+            tag.putLong("hostStand", hostStand.asLong());
+        }
+        putPosList(tag, "queueSlots", queueSlots);
+        putPosList(tag, "posTerminals", posTerminals);
+        putPosList(tag, "passCounters", passCounters);
+        putPosList(tag, "serviceCounters", serviceCounters);
+        putPosList(tag, "dishReturns", dishReturns);
+        putPosList(tag, "trayRacks", trayRacks);
+        putPosList(tag, "sideStations", sideStations);
         ListTag list = new ListTag();
         for (TableInfo t : tables) {
             list.add(t.save(new CompoundTag()));
@@ -198,6 +261,16 @@ public class RestaurantLayout {
         getPosList(tag, "restrooms", layout.restrooms);
         getPosList(tag, "veggieBars", layout.veggieBars);
         getPosList(tag, "drinkBars", layout.drinkBars);
+        if (tag.contains("hostStand")) {
+            layout.hostStand = BlockPos.of(tag.getLong("hostStand"));
+        }
+        getPosList(tag, "queueSlots", layout.queueSlots);
+        getPosList(tag, "posTerminals", layout.posTerminals);
+        getPosList(tag, "passCounters", layout.passCounters);
+        getPosList(tag, "serviceCounters", layout.serviceCounters);
+        getPosList(tag, "dishReturns", layout.dishReturns);
+        getPosList(tag, "trayRacks", layout.trayRacks);
+        getPosList(tag, "sideStations", layout.sideStations);
         ListTag list = tag.getList("tables", Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++) {
             layout.tables.add(TableInfo.load(list.getCompound(i)));

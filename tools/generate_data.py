@@ -19,20 +19,20 @@ def w(path, obj):
         f.write("\n")
 
 
-STATIONS = ["raw_beef", "raw_pork", "raw_chicken", "seafood", "fried_buns", "sushi", "soup",
-            "utensils", "veggie_crate", "drink_crate"]
+STATIONS = ["soup", "utensils", "veggie_crate", "drink_crate"]
 STATION_NAMES = {
-    "raw_beef": "Raw Beef", "raw_pork": "Raw Pork", "raw_chicken": "Raw Chicken", "seafood": "Seafood",
-    "fried_buns": "Fried Buns", "sushi": "Sushi", "soup": "Soup", "utensils": "Utensils",
-    "veggie_crate": "Veggie Crate", "drink_crate": "Drink Crate",
+    "soup": "Soup Refill", "utensils": "Utensils", "veggie_crate": "Veggie Crate", "drink_crate": "Drink Crate",
 }
-CUBE_ALL = ["shabu_wall", "cherry_accent", "gold_trim", "white_tile", "veggie_bar", "drink_bar", "time_clock"] + \
+COUNTERS = ["pass_counter", "service_counter"]
+CUBE_ALL = ["shabu_wall", "cherry_accent", "gold_trim", "white_tile", "veggie_bar", "drink_bar", "time_clock",
+            "host_stand", "pos_terminal", "dish_return", "tray_rack"] + \
            ["food_station_" + s for s in STATIONS]
 FLAT_ITEM_BLOCKS = ["restroom_marker", "entrance_marker", "break_room_marker", "spill", "dirty_dishes"]
-ALL_BLOCKS = CUBE_ALL + ["red_seat", "iron_hot_pot", "shabu_table", "mess_obstacle"] + FLAT_ITEM_BLOCKS
+ALL_BLOCKS = CUBE_ALL + COUNTERS + ["red_seat", "iron_hot_pot", "shabu_table", "mess_obstacle"] + FLAT_ITEM_BLOCKS
 MESS = ["spill", "mess_obstacle", "dirty_dishes"]
 ITEMS = ["raw_beef_plate", "raw_pork_plate", "raw_chicken_plate", "seafood_plate", "fried_buns",
-         "sushi_plate", "soup_refill", "utensils", "veggie_crate", "drink_crate", "mop", "restaurant_deed"]
+         "sushi_plate", "soup_refill", "utensils", "veggie_crate", "drink_crate", "mop", "restaurant_deed",
+         "order_slip", "plated_dish", "dirty_plate_stack", "serving_tray", "birthday_cake"]
 
 
 def cube_with_uv(frm, to, tex):
@@ -63,6 +63,11 @@ def main():
 
     for b in CUBE_ALL:
         w(f"{A}/models/block/{b}.json", {"parent": "minecraft:block/cube_all", "textures": {"all": f"mikiya:block/{b}"}})
+    for c in COUNTERS:
+        w(f"{A}/models/block/{c}.json", {
+            "parent": "minecraft:block/cube_bottom_top",
+            "textures": {"top": f"mikiya:block/{c}_top", "bottom": f"mikiya:block/{c}_side",
+                         "side": f"mikiya:block/{c}_side"}})
     w(f"{A}/models/block/shabu_table.json", {
         "parent": "minecraft:block/cube_bottom_top",
         "textures": {"top": "mikiya:block/shabu_table_top", "bottom": "mikiya:block/shabu_table_side",
@@ -113,6 +118,8 @@ def main():
         "restroom_marker": "Restroom Marker", "entrance_marker": "Entrance Marker",
         "break_room_marker": "Break Room Marker", "time_clock": "Time Clock", "spill": "Spill",
         "mess_obstacle": "Mess Obstacle", "dirty_dishes": "Dirty Dishes",
+        "host_stand": "Host Stand", "pos_terminal": "POS Terminal", "pass_counter": "Pass Counter",
+        "service_counter": "Service Counter", "dish_return": "Dish Return", "tray_rack": "Tray Rack",
     }
     for s in STATIONS:
         names["food_station_" + s] = "Food Station: " + STATION_NAMES[s]
@@ -124,6 +131,8 @@ def main():
         "fried_buns": "Fried Buns", "sushi_plate": "Sushi Plate", "soup_refill": "Soup Refill",
         "utensils": "Utensils", "veggie_crate": "Veggie Crate", "drink_crate": "Drink Crate",
         "mop": "Mop", "restaurant_deed": "Restaurant Deed",
+        "order_slip": "Order Slip", "plated_dish": "Plated Dish", "dirty_plate_stack": "Dirty Plate Stack",
+        "serving_tray": "Serving Tray", "birthday_cake": "Birthday Cake",
     }
     for i in ITEMS:
         lang[f"item.{MOD}.{i}"] = item_names[i]

@@ -13,6 +13,9 @@ public class Leaderboard {
     public static final String CAT_USHER = "fastest_usher";
     public static final String CAT_DELIVERY = "fastest_food_runner";
     public static final String CAT_TIPS = "tips_per_table";
+    public static final String CAT_DISHES_RUN = "most_dishes_run";
+    public static final String CAT_TABLES_SEATED = "most_tables_seated";
+    public static final String CAT_PLATES_BUSSED = "most_plates_bussed";
 
     public record Entry(UUID player, String name, double value) {
     }
@@ -25,6 +28,9 @@ public class Leaderboard {
     private final Map<UUID, Double> deliverySeconds = new HashMap<>();
     private final Map<UUID, Integer> tips = new HashMap<>();
     private final Map<UUID, Integer> tablesServed = new HashMap<>();
+    private final Map<UUID, Integer> tablesSeated = new HashMap<>();
+    private final Map<UUID, Double> seatSeconds = new HashMap<>();
+    private final Map<UUID, Integer> platesBussed = new HashMap<>();
 
     public void setName(UUID player, String name) {
         names.put(player, name);
@@ -52,6 +58,41 @@ public class Leaderboard {
     public void addTip(UUID player, int coins) {
         tips.merge(player, coins, Integer::sum);
         tablesServed.merge(player, 1, Integer::sum);
+    }
+
+    /** Host credit: one group seated, {@code waitSeconds} after it arrived at the queue. */
+    public void addTableSeated(UUID player, double waitSeconds) {
+        tablesSeated.merge(player, 1, Integer::sum);
+        seatSeconds.merge(player, waitSeconds, Double::sum);
+    }
+
+    public void addPlatesBussed(UUID player, int plates) {
+        platesBussed.merge(player, plates, Integer::sum);
+    }
+
+    public int tablesSeated(UUID player) {
+        return tablesSeated.getOrDefault(player, 0);
+    }
+
+    public double averageSeatSeconds(UUID player) {
+        int n = tablesSeated.getOrDefault(player, 0);
+        return n == 0 ? 0 : seatSeconds.getOrDefault(player, 0.0) / n;
+    }
+
+    public int platesBussed(UUID player) {
+        return platesBussed.getOrDefault(player, 0);
+    }
+
+    public List<Entry> topDishesRun(int n) {
+        return top(deliveries.keySet(), n, false, this::deliveries, p -> deliveries(p) > 0);
+    }
+
+    public List<Entry> topTablesSeated(int n) {
+        return top(tablesSeated.keySet(), n, false, this::tablesSeated, p -> tablesSeated(p) > 0);
+    }
+
+    public List<Entry> topPlatesBussed(int n) {
+        return top(platesBussed.keySet(), n, false, this::platesBussed, p -> platesBussed(p) > 0);
     }
 
     public int messesCleaned(UUID player) {

@@ -4,6 +4,7 @@ import net.minecraft.world.item.Item;
 
 /** A single food request from a group. */
 public class Order {
+    private final java.util.UUID id = java.util.UUID.randomUUID();
     private final Item item;
     private int remaining;
     private boolean lateApplied;
@@ -13,6 +14,10 @@ public class Order {
         this.item = item;
         this.remaining = count;
         this.requestedAtTick = requestedAtTick;
+    }
+
+    public java.util.UUID id() {
+        return id;
     }
 
     public Item item() {

@@ -4,7 +4,10 @@ import com.mikiya.shabu.block.BarBlock;
 import com.mikiya.shabu.block.DirtyDishesBlock;
 import com.mikiya.shabu.block.MessBlock;
 import com.mikiya.shabu.block.entity.BarBlockEntity;
+import com.mikiya.shabu.block.entity.CounterBlockEntity;
 import com.mikiya.shabu.block.entity.HotPotBlockEntity;
+import com.mikiya.shabu.item.ServiceItems;
+import com.mikiya.shabu.menu.HostStandMenu;
 import com.mikiya.shabu.entity.CustomerVillager;
 import com.mikiya.shabu.entity.ErrandType;
 import com.mikiya.shabu.menu.MenuSelectMenu;
@@ -32,12 +35,15 @@ import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket;
 import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
 import net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.server.level.ServerBossEvent;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.BossEvent;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -70,6 +76,19 @@ public class GameSession {
     private final ServerBossEvent bar = new ServerBossEvent(Component.literal("Shabu Rush"),
             BossEvent.BossBarColor.RED, BossEvent.BossBarOverlay.PROGRESS);
 
+    private final HostQueue hostQueue;
+    private final KitchenRuntime kitchen;
+    /** Arrival rate multiplier (shifts scale this: above 1 groups arrive faster). */
+    private double arrivalRateScale = 1.0;
+    private int groupsQueued;
+    private int groupsSeatedByHost;
+    private int groupsWalkedOut;
+    private int slipsRungIn;
+    private int deliveries;
+    private int platesBussed;
+    private int platesLost;
+    private int dishesLost;
+
     private final int durationTicks;
     private final int stayTicks;
     /** Non-null only in the developer self-test mode (see {@link SelfTest}); all hooks are guarded by it. */
@@ -80,7 +99,8 @@ public class GameSession {
     private final Set<UUID> vanished = new HashSet<>();
     private int errorCount;
 
-    private record PendingBreak(BlockPos pos, @Nullable UUID player, boolean tracked, boolean credit) {
+    private record PendingBreak(BlockPos pos, @Nullable UUID player, boolean tracked, boolean credit,
+                                int dishTable, int dishPlates) {
     }
 
     private int countdown = GameTuning.COUNTDOWN_TICKS;
@@ -116,6 +136,8 @@ public class GameSession {
         for (TableInfo info : layout.tables()) {
             tables.add(new TableRuntime(info));
         }
+        this.hostQueue = new HostQueue(layout);
+        this.kitchen = new KitchenRuntime(this, layout, tables.size());
         bar.setProgress(1.0F);
         bar.setName(Component.literal("Shabu Rush - get ready!"));
         setupScoreboard();
@@ -287,6 +309,7 @@ public class GameSession {
         ticksElapsed++;
         long now = ticksElapsed;
         spawnGroups(now);
+        kitchen.tick(now);
         for (TableRuntime t : tables) {
             try {
                 tickTable(t, now);
@@ -326,60 +349,58 @@ public class GameSession {
         }
     }
 
-    // ------------------------------------------------------------------ arrivals
+    // ------------------------------------------------------------------ arrivals / host queue
 
     private void spawnGroups(long now) {
-        if (now < nextGlobalSpawn) {
+        if (now < nextGlobalSpawn || hostQueue.isFull()) {
             return;
         }
-        TableRuntime best = null;
-        for (TableRuntime t : tables) {
-            if (t.state() == TableState.CLEAN && now >= t.readyAtTick()
-                    && (best == null || t.readyAtTick() < best.readyAtTick())) {
-                best = t;
+        if (spawnQueuedGroup(now)) {
+            int clean = 0;
+            for (TableRuntime t : tables) {
+                if (t.state() == TableState.CLEAN) {
+                    clean++;
+                }
             }
-        }
-        if (best != null && spawnGroup(best, now)) {
-            nextGlobalSpawn = now + between(GameTuning.GROUP_STAGGER_MIN, GameTuning.GROUP_STAGGER_MAX);
+            // plenty of free tables: groups pour in; the restaurant is full: they trickle in
+            boolean fast = clean > hostQueue.size();
+            int min = fast ? GameTuning.ARRIVAL_FAST_MIN : GameTuning.ARRIVAL_SLOW_MIN;
+            int max = fast ? GameTuning.ARRIVAL_FAST_MAX : GameTuning.ARRIVAL_SLOW_MAX;
+            nextGlobalSpawn = now + Math.max(1, (long) (between(min, max) / Math.max(0.1, arrivalRateScale)));
         }
     }
 
-    private boolean spawnGroup(TableRuntime t, long now) {
+    /** Spawns a party at the entrance that walks to its queue slot at the host stand. */
+    private boolean spawnQueuedGroup(long now) {
         BlockPos entrance = layout.entrance();
         ServerLevel level = level();
-        TableInfo info = t.info();
-        if (entrance == null || !level.hasChunkAt(entrance) || info.seatPositions().isEmpty()) {
+        if (entrance == null || !level.hasChunkAt(entrance)) {
             return false;
         }
-        t.setState(TableState.WAITING_FOR_GROUP);
-        int maxSize = Math.max(1, info.activeSeats());
-        int minSize = Math.min(GameTuning.MIN_GROUP_SIZE, maxSize);
-        int size = minSize + random.nextInt(maxSize - minSize + 1);
+        int maxSeats = 4;
+        for (TableRuntime t : tables) {
+            maxSeats = Math.max(maxSeats, t.info().activeSeats());
+        }
+        int minSize = Math.min(GameTuning.MIN_GROUP_SIZE, maxSeats);
+        int size = minSize + random.nextInt(maxSeats - minSize + 1);
         MenuTier tier = pickTier();
         SoupBase soup = SoupBase.values()[random.nextInt(SoupBase.values().length)];
-        CustomerGroup group = new CustomerGroup(info.number(), tier, soup);
+        CustomerGroup group = new CustomerGroup(0, tier, soup);
         group.setSpawnedAtTick(now);
+        HostQueue.Entry entry = hostQueue.add(group, now);
+        if (entry == null) {
+            return false;
+        }
         groupsById.put(group.id(), group);
         groups.add(group);
-        t.setGroup(group);
-
-        List<BlockPos> seats = new ArrayList<>(info.seatPositions());
-        Collections.shuffle(seats, new java.util.Random(random.nextLong()));
-        int lostCount = 0;
         try {
-            for (int i = 0; i < size && i < seats.size(); i++) {
-                boolean lost = random.nextDouble() < GameTuning.LOST_CHANCE;
-                CustomerVillager v = CustomerVillager.spawn(level, spawnSpot(level, entrance), info.number(),
-                        group.id(), lost);
-                v.assignSeat(seats.get(i));
+            for (int i = 0; i < size; i++) {
+                CustomerVillager v = CustomerVillager.spawn(level, spawnSpot(level, entrance), 0, group.id(), false);
+                v.sendToQueue(hostQueue.memberSpot(entry, i));
                 group.members().add(v.getUUID());
                 villagerSpawnTick.put(v.getUUID(), now);
-                if (lost) {
-                    lostCount++;
-                }
             }
         } catch (RuntimeException e) {
-            // roll back so the table is not stuck in WAITING_FOR_GROUP forever
             noteException(e);
             for (UUID id : group.members()) {
                 Entity m = level.getEntity(id);
@@ -388,19 +409,237 @@ public class GameSession {
                 }
                 villagerSpawnTick.remove(id);
             }
+            hostQueue.remove(group);
             groupsById.remove(group.id());
             groups.remove(group);
-            t.setGroup(null);
-            t.setState(TableState.CLEAN);
-            t.setReadyAtTick(now + between(GameTuning.REARRIVAL_MIN, GameTuning.REARRIVAL_MAX));
             return false;
         }
-        t.setState(TableState.SEATING);
+        groupsQueued++;
         if (debug != null) {
-            debug.onGroupSpawned(t, group, group.members().size(), lostCount);
+            debug.onGroupQueued(group, size);
+        }
+        return true;
+    }
+
+    /** The host queue (groups waiting for a table). */
+    public HostQueue hostQueue() {
+        return hostQueue;
+    }
+
+    /** The NPC kitchen (cook queue, clean plate pool, pass). */
+    public KitchenRuntime kitchen() {
+        return kitchen;
+    }
+
+    /** Arrival rate multiplier for shifts: 1.0 = normal, above 1 = groups arrive faster. */
+    public void setArrivalRateScale(double scale) {
+        this.arrivalRateScale = Math.max(0.1, scale);
+    }
+
+    public double arrivalRateScale() {
+        return arrivalRateScale;
+    }
+
+    /** Spawns a party right now (rush hour); respects the queue capacity. @return the group or null */
+    @Nullable
+    public CustomerGroup spawnGroupNow() {
+        long now = ticksElapsed;
+        if (hostQueue.isFull() || !spawnQueuedGroup(now)) {
+            return null;
+        }
+        return hostQueue.entries().get(hostQueue.size() - 1).group();
+    }
+
+    /** Free (CLEAN) tables with at least {@code seats} seats, by table number. */
+    List<TableRuntime> freeTablesFor(int seats) {
+        List<TableRuntime> list = new ArrayList<>();
+        for (TableRuntime t : tables) {
+            if (t.state() == TableState.CLEAN && t.group() == null && t.info().activeSeats() >= seats) {
+                list.add(t);
+            }
+        }
+        list.sort(java.util.Comparator.comparingInt(TableRuntime::number));
+        return list;
+    }
+
+    /** The data source of the host stand menu. */
+    private final HostStandMenu.Host hostMenuSource = new HostStandMenu.Host() {
+        @Override
+        public List<HostStandMenu.GroupView> groups() {
+            long now = ticksElapsed;
+            List<HostStandMenu.GroupView> list = new ArrayList<>();
+            for (HostQueue.Entry e : hostQueue.entries()) {
+                CustomerGroup g = e.group();
+                list.add(new HostStandMenu.GroupView(g.id(), g.members().size(), e.waited(now),
+                        g.queuePatienceTicks(), g.isVip()));
+            }
+            return list;
+        }
+
+        @Override
+        public List<HostStandMenu.TableView> tables(@Nullable UUID groupId) {
+            HostQueue.Entry e = groupId == null ? null : hostQueue.find(groupId);
+            int need = e == null ? 0 : e.group().members().size();
+            List<HostStandMenu.TableView> list = new ArrayList<>();
+            for (TableRuntime t : freeTablesFor(need)) {
+                list.add(new HostStandMenu.TableView(t.number(), t.info().activeSeats()));
+            }
+            return list;
+        }
+
+        @Override
+        @Nullable
+        public String seat(ServerPlayer player, UUID groupId, int tableNumber) {
+            return hostSeat(player, groupId, tableNumber);
+        }
+    };
+
+    /** A player used / hit the host stand: opens the queue + table menu. */
+    public void openHostMenu(ServerPlayer player) {
+        if (finished) {
+            return;
+        }
+        if (!participants.contains(player.getUUID())) {
+            player.displayClientMessage(Component.literal("You are not part of this game.")
+                    .withStyle(ChatFormatting.RED), true);
+            return;
+        }
+        if (countdown > 0) {
+            return;
+        }
+        if (player.containerMenu == player.inventoryMenu) {
+            HostStandMenu.open(player, hostMenuSource);
+        }
+    }
+
+    /**
+     * Seats a queued group at a clean table: its members leave the queue and walk to the table (each has the usual
+     * chance to arrive lost). {@code player} is null only for the developer self-test.
+     *
+     * @return null on success, otherwise the reason
+     */
+    @Nullable
+    String hostSeat(@Nullable ServerPlayer player, UUID groupId, int tableNumber) {
+        if (finished || countdown > 0) {
+            return "The game is not running.";
+        }
+        if (player != null && !participants.contains(player.getUUID())) {
+            return "You are not part of this game.";
+        }
+        HostQueue.Entry entry = hostQueue.find(groupId);
+        if (entry == null) {
+            return "That group is no longer waiting.";
+        }
+        TableRuntime t = table(tableNumber);
+        CustomerGroup g = entry.group();
+        int size = g.members().size();
+        if (t == null || t.state() != TableState.CLEAN || t.group() != null) {
+            return "Table " + tableNumber + " is not free.";
+        }
+        if (t.info().activeSeats() < size || t.info().seatPositions().size() < size) {
+            return "Table " + tableNumber + " is too small for " + size + " guests.";
+        }
+        long now = ticksElapsed;
+        long waited = entry.waited(now);
+        hostQueue.remove(g);
+        g.setTableNumber(t.number());
+        g.setSpawnedAtTick(now);
+        t.setGroup(g);
+        t.setPlatesUsed(0);
+        t.setDirtyAtTick(-1);
+        t.setState(TableState.SEATING);
+        if (waited < GameTuning.HOST_FAST_TICKS) {
+            g.satisfaction().add(GameTuning.HOST_FAST_BONUS);
+        } else if (waited > g.queuePatienceTicks() * GameTuning.HOST_SLOW_FRACTION) {
+            g.satisfaction().add(GameTuning.HOST_SLOW_PENALTY);
+        }
+        if (player != null) {
+            g.setHost(player.getUUID());
+            g.servers().add(player.getUUID());
+            leaderboard.addTableSeated(player.getUUID(), waited / 20.0);
+            player.displayClientMessage(Component.literal("Seating party of " + size + " at table " + t.number()
+                    + " (waited " + String.format("%.0f", waited / 20.0) + "s)").withStyle(ChatFormatting.GREEN), true);
+        }
+        groupsSeatedByHost++;
+        ServerLevel level = level();
+        List<BlockPos> seats = new ArrayList<>(t.info().seatPositions());
+        Collections.shuffle(seats, new java.util.Random(random.nextLong()));
+        int lostCount = 0;
+        int i = 0;
+        for (UUID id : g.members()) {
+            if (level.getEntity(id) instanceof CustomerVillager v && i < seats.size()) {
+                boolean lost = random.nextDouble() < GameTuning.LOST_CHANCE;
+                v.walkToTable(t.number(), seats.get(i++), lost);
+                villagerSpawnTick.put(id, now);
+                if (lost) {
+                    lostCount++;
+                }
+            }
+        }
+        if (debug != null) {
+            debug.onGroupSeatedByHost(t, g, size, lostCount, waited);
         }
         refreshLabel(t, now);
-        return true;
+        return null;
+    }
+
+    /** Per-second queue upkeep: patience (walk-outs) and vanished members. */
+    private void tickQueue(long now) {
+        ServerLevel level = level();
+        for (HostQueue.Entry e : new ArrayList<>(hostQueue.entries())) {
+            CustomerGroup g = e.group();
+            boolean unloaded = !g.members().isEmpty() && !level.hasChunkAt(hostQueue.memberSpot(e, 0));
+            if (!unloaded) {
+                for (UUID id : new ArrayList<>(g.members())) {
+                    Entity ent = level.getEntity(id);
+                    if (ent instanceof CustomerVillager && !ent.isRemoved()) {
+                        missingSeconds.remove(id);
+                    } else if (missingSeconds.merge(id, 1, Integer::sum) >= GameTuning.MEMBER_MISSING_SECONDS) {
+                        missingSeconds.remove(id);
+                        g.members().remove(id);
+                        villagerSpawnTick.remove(id);
+                        vanished.add(id);
+                    }
+                }
+            }
+            if (g.members().isEmpty()) {
+                hostQueue.remove(g);
+                groupsById.remove(g.id());
+                groups.remove(g);
+                continue;
+            }
+            if (e.waited(now) >= g.queuePatienceTicks()) {
+                walkOut(e, now);
+            }
+        }
+    }
+
+    /** The group lost patience: it leaves without a table (a missed table, combo breaker). */
+    private void walkOut(HostQueue.Entry e, long now) {
+        CustomerGroup g = e.group();
+        hostQueue.remove(g);
+        ServerLevel level = level();
+        for (UUID id : g.members()) {
+            if (level.getEntity(id) instanceof CustomerVillager v) {
+                v.leave();
+                level.sendParticles(ParticleTypes.ANGRY_VILLAGER, v.getX(), v.getY() + 2.0, v.getZ(), 2, 0.3, 0.2,
+                        0.3, 0.0);
+            }
+        }
+        g.setLeftAtTick(now);
+        leaving.add(g);
+        groupsWalkedOut++;
+        missedTables++;
+        broadcastActionbar(Component.literal("A party of " + g.members().size() + " walked out of the queue!")
+                .withStyle(ChatFormatting.RED));
+        if (debug != null) {
+            debug.onWalkOut(g);
+        }
+        onGroupWalkedOut(g);
+    }
+
+    /** Extension point for the shift system (combo reset...). Called after a queued group walked out. */
+    void onGroupWalkedOut(CustomerGroup g) {
     }
 
     private BlockPos spawnSpot(ServerLevel level, BlockPos entrance) {
@@ -461,6 +700,15 @@ public class GameSession {
             leaveGroup(t, now);
             return;
         }
+        if (t.state() == TableState.READY_TO_ORDER) {
+            if (g.readyToOrderAtTick() < 0) {
+                g.setReadyToOrderAtTick(now);
+            }
+            if (!g.orderLatePenalized() && now - g.readyToOrderAtTick() > GameTuning.ORDER_PATIENCE_TICKS) {
+                g.setOrderLatePenalized(true);
+                g.satisfaction().add(GameTuning.ORDER_LATE_PENALTY);
+            }
+        }
         if (t.state() == TableState.DINING) {
             tickDining(t, g, now);
         }
@@ -468,7 +716,12 @@ public class GameSession {
 
     private void tickDining(TableRuntime t, CustomerGroup g, long now) {
         boolean changed = false;
-        if (now >= g.nextOrderAt()) {
+        if (!g.isRungIn() && !g.ringInLatePenalized() && g.orderTakenAtTick() >= 0
+                && now - g.orderTakenAtTick() > GameTuning.RING_IN_PATIENCE_TICKS) {
+            g.setRingInLatePenalized(true);
+            g.satisfaction().add(GameTuning.RING_IN_LATE_PENALTY);
+        }
+        if (g.isRungIn() && now >= g.nextOrderAt()) {
             if (g.outstandingUnits() < GameTuning.MAX_OUTSTANDING_UNITS) {
                 createRequest(g, now);
                 changed = true;
@@ -499,10 +752,40 @@ public class GameSession {
         for (int i = 0; i < n; i++) {
             counts.merge(menu.get(random.nextInt(menu.size())), 1, Integer::sum);
         }
-        counts.forEach((item, c) -> g.orders().add(new Order(item, c, now)));
+        TableRuntime t = table(g.tableNumber());
+        counts.forEach((item, c) -> addRequest(g, item, c, now));
         if (debug != null) {
             debug.onRequest(g, counts);
         }
+        if (t != null) {
+            refreshLabel(t, now);
+        }
+    }
+
+    /** Adds a request; kitchen-made items go to the NPC kitchen's cook queue, self-serve ones are fetched by players. */
+    private void addRequest(CustomerGroup g, Item item, int count, long now) {
+        g.orders().add(new Order(item, count, now));
+        if (FoodMenu.isKitchenMade(item)) {
+            for (int i = 0; i < count; i++) {
+                kitchen.enqueue(g.id(), g.tableNumber(), item);
+            }
+        }
+    }
+
+    /**
+     * Event hook (birthday cake, special orders): the table requests {@code count} of {@code item} right now.
+     * Kitchen-made items are cooked and appear on the pass; the request has the normal on-time patience.
+     *
+     * @return false if the table has no dining group
+     */
+    public boolean requestSpecial(int tableNumber, Item item, int count) {
+        TableRuntime t = table(tableNumber);
+        if (t == null || t.group() == null || t.state() != TableState.DINING) {
+            return false;
+        }
+        addRequest(t.group(), item, count, ticksElapsed);
+        refreshLabel(t, ticksElapsed);
+        return true;
     }
 
     private void tickErrands(CustomerGroup g, long now) {
@@ -565,6 +848,7 @@ public class GameSession {
         int size = g.members().size();
         int tip = tier == null ? 0 : Math.round(tier.baseTip() * size * g.satisfaction().tipMultiplier());
         g.orders().clear();
+        kitchen.cancelGroup(g.id());
         for (UUID id : g.members()) {
             if (level.getEntity(id) instanceof CustomerVillager v) {
                 v.leave();
@@ -579,10 +863,14 @@ public class GameSession {
         distributeTip(t, g, tip);
         t.setGroup(null);
         t.dishes().clear();
+        t.dishPlates().clear();
         placeDishes(t);
         if (t.dishes().isEmpty()) {
+            kitchen.wash(t.platesUsed(), now); // nothing to bus: the plates go straight to the wash
+            t.setPlatesUsed(0);
             markClean(t, now);
         } else {
+            t.setDirtyAtTick(now);
             t.setState(TableState.DIRTY);
             refreshLabel(t, now);
         }
@@ -635,10 +923,16 @@ public class GameSession {
         }
         Collections.shuffle(candidates, new java.util.Random(random.nextLong()));
         int count = Math.min(candidates.size(), between(GameTuning.DIRTY_DISHES_MIN, GameTuning.DIRTY_DISHES_MAX));
+        // the plates the kitchen used for this table are shared out over its dirty plate stacks
+        int total = t.platesUsed();
         for (int i = 0; i < count; i++) {
             BlockPos p = candidates.get(i);
             level.setBlock(p, ModBlocks.DIRTY_DISHES.get().defaultBlockState(), 3);
             t.dishes().add(p);
+            t.dishPlates().put(p, total / count + (i < total % count ? 1 : 0));
+        }
+        if (count > 0) {
+            t.setPlatesUsed(0);
         }
     }
 
@@ -656,6 +950,8 @@ public class GameSession {
 
     private void markClean(TableRuntime t, long now) {
         t.dishes().clear();
+        t.dishPlates().clear();
+        t.setDirtyAtTick(-1);
         t.setState(TableState.CLEAN);
         t.setReadyAtTick(now + between(GameTuning.REARRIVAL_MIN, GameTuning.REARRIVAL_MAX));
         refreshLabel(t, now);
@@ -668,6 +964,10 @@ public class GameSession {
         updateBar();
         updateScoreboard();
         tickMesses();
+        tickQueue(now);
+        scanGround();
+        purgeStalePass();
+        checkLeavers();
         for (TableRuntime t : tables) {
             if (t.state() == TableState.DIRTY) {
                 checkDishes(t, now);
@@ -886,8 +1186,13 @@ public class GameSession {
                 }
             }
             case DINING -> {
-                if (!leftClick && FoodMenu.isFood(held.getItem())) {
+                if (!leftClick && ServiceItems.isPlatedDish(held)) {
+                    deliverPlated(player, t, held, now);
+                } else if (!leftClick && FoodMenu.isSelfServe(held.getItem())) {
                     deliver(player, t, held, now);
+                } else if (!leftClick && FoodMenu.isKitchenMade(held.getItem())) {
+                    player.displayClientMessage(Component.literal("Order it through the kitchen: only plated dishes "
+                            + "from the pass are served.").withStyle(ChatFormatting.RED), true);
                 } else {
                     player.displayClientMessage(statusLine(t), true);
                 }
@@ -959,7 +1264,7 @@ public class GameSession {
         if (player != null) {
             g.servers().add(player.getUUID());
         }
-        g.setNextOrderAt(now + between(GameTuning.FIRST_ORDER_MIN, GameTuning.FIRST_ORDER_MAX));
+        g.setOrderTakenAtTick(now);
         t.setState(TableState.DINING);
         setSteaming(t.info(), true);
         if (debug != null) {
@@ -967,11 +1272,141 @@ public class GameSession {
         }
         if (player != null) {
             player.displayClientMessage(Component.literal(correct
-                    ? "Table " + t.number() + ": perfect order!"
-                    : "Table " + t.number() + ": that wasn't what they wanted...")
+                    ? "Table " + t.number() + ": perfect order! Ring the slip in at a POS terminal."
+                    : "Table " + t.number() + ": that wasn't what they wanted... Ring the slip in at a POS terminal.")
                     .withStyle(correct ? ChatFormatting.GREEN : ChatFormatting.RED), true);
+            ItemStack slip = ServiceItems.orderSlip(t.number(), tier, soup);
+            if (!player.getInventory().add(slip)) {
+                player.drop(slip, false); // inventory full: it lands at the player's feet
+            }
         }
         refreshLabel(t, now);
+    }
+
+    // ------------------------------------------------------------------ POS / ring-in
+
+    /** A player used a POS terminal. Only an order slip does something. */
+    public InteractionResult handlePosUse(ServerPlayer player, InteractionHand hand) {
+        ItemStack held = player.getItemInHand(hand);
+        if (finished || countdown > 0) {
+            return InteractionResult.PASS;
+        }
+        if (!participants.contains(player.getUUID())) {
+            player.displayClientMessage(Component.literal("You are not part of this game.")
+                    .withStyle(ChatFormatting.RED), true);
+            return InteractionResult.CONSUME;
+        }
+        if (!ServiceItems.isOrderSlip(held)) {
+            if (hand == InteractionHand.MAIN_HAND) {
+                player.displayClientMessage(Component.literal("POS: use an order slip here to send it to the kitchen."
+                        + " Clean plates: " + kitchen.cleanPlates()).withStyle(ChatFormatting.GRAY), true);
+            }
+            return hand == InteractionHand.MAIN_HAND ? InteractionResult.CONSUME : InteractionResult.PASS;
+        }
+        int table = ServiceItems.table(held);
+        TableRuntime t = table(table);
+        CustomerGroup g = t == null ? null : t.group();
+        if (t == null || g == null || !g.hasOrdered() || t.state() != TableState.DINING || g.isRungIn()) {
+            player.displayClientMessage(Component.literal("That slip is no longer valid.")
+                    .withStyle(ChatFormatting.RED), true);
+            held.shrink(1);
+            return InteractionResult.CONSUME;
+        }
+        held.shrink(1);
+        ringIn(player, t, ticksElapsed);
+        return InteractionResult.CONSUME;
+    }
+
+    /** Sends the table's order to the kitchen: from now on the group requests food. {@code player} may be null. */
+    void ringIn(@Nullable ServerPlayer player, TableRuntime t, long now) {
+        CustomerGroup g = t.group();
+        if (g == null || g.isRungIn()) {
+            return;
+        }
+        g.setRungIn(true);
+        g.setNextOrderAt(now + between(GameTuning.FIRST_ORDER_MIN, GameTuning.FIRST_ORDER_MAX));
+        slipsRungIn++;
+        if (player != null) {
+            g.servers().add(player.getUUID());
+            player.displayClientMessage(Component.literal("Table " + t.number() + " rung in - the kitchen is on it!")
+                    .withStyle(ChatFormatting.GREEN), true);
+            player.level().playSound(null, player.blockPosition(),
+                    net.minecraft.sounds.SoundEvents.NOTE_BLOCK_CHIME.value(),
+                    net.minecraft.sounds.SoundSource.BLOCKS, 1.0F, 1.4F);
+        }
+        if (debug != null) {
+            debug.onRungIn(t, g);
+        }
+        refreshLabel(t, now);
+    }
+
+    // ------------------------------------------------------------------ kitchen callbacks
+
+    /** The kitchen uses ({@code +1}) or gives back ({@code -1}) a plate for a table. */
+    void addPlateUse(int tableNumber, int delta) {
+        TableRuntime t = table(tableNumber);
+        if (t != null) {
+            t.setPlatesUsed(Math.max(0, t.platesUsed() + delta));
+        }
+    }
+
+    /** A dish was put on the pass: "Order up!". */
+    void onDishReady(int tableNumber, Item item) {
+        broadcastActionbar(Component.literal("Order up! Table " + tableNumber + " · " + FoodMenu.shortName(item))
+                .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD));
+        if (debug != null) {
+            debug.onDishReady(tableNumber, item);
+        }
+    }
+
+    // ------------------------------------------------------------------ delivery of plated dishes
+
+    private void deliverPlated(ServerPlayer player, TableRuntime t, ItemStack held, long now) {
+        int target = ServiceItems.table(held);
+        if (target != t.number()) {
+            player.displayClientMessage(Component.literal("That dish is for table " + target + ", not table "
+                    + t.number() + "!").withStyle(ChatFormatting.RED), true);
+            return;
+        }
+        String error = deliverPlatedDish(player, held, now);
+        if (error != null) {
+            player.displayClientMessage(Component.literal(error).withStyle(ChatFormatting.RED), true);
+        }
+    }
+
+    /**
+     * Delivers a plated dish to the table named in its tag. Consumes one dish from {@code stack} on success.
+     *
+     * @param player the runner, null only for the developer self-test
+     * @return null on success, otherwise the reason
+     */
+    @Nullable
+    String deliverPlatedDish(@Nullable ServerPlayer player, ItemStack stack, long now) {
+        TableRuntime t = table(ServiceItems.table(stack));
+        CustomerGroup g = t == null ? null : t.group();
+        Item food = ServiceItems.food(stack);
+        if (t == null || g == null || food == null || t.state() != TableState.DINING) {
+            return "Nobody is waiting for that dish.";
+        }
+        Order match = null;
+        for (Order o : g.orders()) {
+            if (!o.isFulfilled() && o.item() == food) {
+                match = o;
+                break;
+            }
+        }
+        if (match == null) {
+            return "Table " + t.number() + " didn't order that";
+        }
+        if (player == null || !player.getAbilities().instabuild) {
+            stack.shrink(1);
+        }
+        long waited = completeDelivery(player, t, g, match, now);
+        if (player != null) {
+            player.displayClientMessage(Component.literal("Delivered to table " + t.number() + " ("
+                    + String.format("%.1f", waited / 20.0) + "s)").withStyle(ChatFormatting.GREEN), true);
+        }
+        return null;
     }
 
     private void deliver(ServerPlayer player, TableRuntime t, ItemStack held, long now) {
@@ -1003,6 +1438,7 @@ public class GameSession {
     long completeDelivery(@Nullable ServerPlayer player, TableRuntime t, CustomerGroup g, Order match, long now) {
         long waited = now - match.requestedAtTick();
         match.deliverOne();
+        deliveries++;
         if (player != null) {
             leaderboard.addDelivery(player.getUUID(), waited / 20.0);
             g.servers().add(player.getUUID());
@@ -1047,6 +1483,7 @@ public class GameSession {
                     + String.format("%.1f", ticks / 20.0) + "s").withStyle(ChatFormatting.GREEN), true);
         }
         if (t.state() == TableState.SEATING) {
+            g.setReadyToOrderAtTick(now);
             t.setState(TableState.READY_TO_ORDER);
         }
         if (g.seatedAtTick() < 0 && g.seated().size() >= g.members().size()) {
@@ -1157,10 +1594,14 @@ public class GameSession {
             return;
         }
         boolean isDish = false;
+        int dishTable = 0;
+        int dishPlates = 0;
         if (state.getBlock() instanceof DirtyDishesBlock) {
             for (TableRuntime t : tables) {
                 if (t.dishes().contains(pos)) {
                     isDish = true;
+                    dishTable = t.number();
+                    dishPlates = t.dishPlates().getOrDefault(pos, 0);
                     t.setCheckDishes(true);
                 }
             }
@@ -1168,7 +1609,318 @@ public class GameSession {
         boolean tracked = messes.containsKey(pos) || isDish;
         boolean credit = countdown <= 0 && player != null && participants.contains(player.getUUID());
         pendingBreaks.add(new PendingBreak(pos.immutable(), player == null ? null : player.getUUID(), tracked,
-                credit));
+                credit, dishTable, dishPlates));
+    }
+
+    /**
+     * Called before a player breaks a block during a game: dirty dishes can only be picked up while the player has a
+     * free hand (carry limit), and only participants may bus.
+     *
+     * @return false to cancel the break (an actionbar message was shown)
+     */
+    public boolean allowBreak(ServerPlayer player, BlockPos pos, BlockState state) {
+        if (finished || countdown > 0 || !(state.getBlock() instanceof DirtyDishesBlock)) {
+            return true;
+        }
+        boolean tableDish = false;
+        for (TableRuntime t : tables) {
+            tableDish |= t.dishes().contains(pos);
+        }
+        if (!tableDish) {
+            return true;
+        }
+        if (!participants.contains(player.getUUID())) {
+            player.displayClientMessage(Component.literal("You are not part of this game.")
+                    .withStyle(ChatFormatting.RED), true);
+            return false;
+        }
+        int pending = 0;
+        for (PendingBreak b : pendingBreaks) {
+            if (b.dishTable() > 0 && player.getUUID().equals(b.player())) {
+                pending++;
+            }
+        }
+        if (!CarryRules.canCarry(player, 1 + pending)) {
+            CarryRules.warnFull(player);
+            return false;
+        }
+        return true;
+    }
+
+    // ------------------------------------------------------------------ dish return / counters / dropped dishes
+
+    /** A player used the dish return window. */
+    public InteractionResult handleDishReturn(ServerPlayer player, InteractionHand hand) {
+        if (finished || countdown > 0) {
+            return InteractionResult.PASS;
+        }
+        if (!participants.contains(player.getUUID())) {
+            player.displayClientMessage(Component.literal("You are not part of this game.")
+                    .withStyle(ChatFormatting.RED), true);
+            return InteractionResult.CONSUME;
+        }
+        ItemStack held = player.getItemInHand(hand);
+        if (!ServiceItems.isDirtyStack(held)) {
+            if (hand == InteractionHand.MAIN_HAND) {
+                player.displayClientMessage(Component.literal("Dish return: bring dirty plate stacks here. Clean plates: "
+                        + kitchen.cleanPlates() + " (+" + kitchen.platesInWash() + " washing)")
+                        .withStyle(ChatFormatting.GRAY), true);
+                return InteractionResult.CONSUME;
+            }
+            return InteractionResult.PASS;
+        }
+        int plates = ServiceItems.plates(held);
+        held.shrink(1);
+        returnDirtyPlates(player, plates, ticksElapsed);
+        player.displayClientMessage(Component.literal("Dirty plates returned (" + plates + ") - washing...")
+                .withStyle(ChatFormatting.GREEN), true);
+        player.level().playSound(null, player.blockPosition(), net.minecraft.sounds.SoundEvents.BREWING_STAND_BREW,
+                net.minecraft.sounds.SoundSource.BLOCKS, 0.8F, 1.2F);
+        return InteractionResult.CONSUME;
+    }
+
+    /** Dirty plates reached the dish return: they are washed and then refill the clean pool. */
+    void returnDirtyPlates(@Nullable ServerPlayer player, int plates, long now) {
+        kitchen.wash(plates, now);
+        platesBussed += plates;
+        if (player != null) {
+            leaderboard.addPlatesBussed(player.getUUID(), plates);
+        }
+        if (debug != null) {
+            debug.onPlatesBussed(plates);
+        }
+    }
+
+    /** Right-click on a pass / service counter. */
+    public InteractionResult handleCounter(ServerPlayer player, BlockPos pos, boolean pass) {
+        if (!participants.contains(player.getUUID())) {
+            player.displayClientMessage(Component.literal("You are not part of this game.")
+                    .withStyle(ChatFormatting.RED), true);
+            return InteractionResult.CONSUME;
+        }
+        if (!(level().getBlockEntity(pos) instanceof CounterBlockEntity counter)) {
+            return InteractionResult.PASS;
+        }
+        ItemStack held = player.getMainHandItem();
+        boolean holdsGameplay = ServiceItems.isServiceItem(held) || ServiceItems.isOrderSlip(held);
+        if (!pass && holdsGameplay) {
+            if (!counter.isEmpty()) {
+                player.displayClientMessage(Component.literal("The counter is already occupied.")
+                        .withStyle(ChatFormatting.RED), true);
+            } else {
+                counter.setItem(held);
+                held.shrink(1);
+            }
+            return InteractionResult.CONSUME;
+        }
+        if (counter.isEmpty()) {
+            player.displayClientMessage(Component.literal(pass ? "Nothing on the pass here."
+                    : "Put a plated dish or dirty plates here to hand them off.").withStyle(ChatFormatting.GRAY), true);
+            return InteractionResult.CONSUME;
+        }
+        ItemStack onCounter = counter.item();
+        if (ServiceItems.isServiceItem(onCounter) && !CarryRules.canCarry(player, 1)) {
+            CarryRules.warnFull(player);
+            return InteractionResult.CONSUME;
+        }
+        ItemStack taken = counter.take();
+        if (!player.getInventory().add(taken)) {
+            player.drop(taken, false);
+        }
+        return InteractionResult.CONSUME;
+    }
+
+    /** Called once a second: service items on the floor break after {@link GameTuning#DROPPED_DISH_BREAK_TICKS}. */
+    private void scanGround() {
+        AABB bounds = layout.bounds();
+        if (bounds == null) {
+            return;
+        }
+        ServerLevel level = level();
+        for (ItemEntity e : level.getEntitiesOfClass(ItemEntity.class, bounds,
+                ie -> ServiceItems.isServiceItem(ie.getItem()))) {
+            if (e.getAge() >= GameTuning.DROPPED_DISH_BREAK_TICKS) {
+                BlockPos at = e.blockPosition();
+                loseServiceItem(e.getItem());
+                e.discard();
+                level.playSound(null, at, net.minecraft.sounds.SoundEvents.GLASS_BREAK,
+                        net.minecraft.sounds.SoundSource.BLOCKS, 1.0F, 1.0F);
+                level.sendParticles(ParticleTypes.CRIT, e.getX(), e.getY() + 0.2, e.getZ(), 6, 0.2, 0.1, 0.2, 0.05);
+                placeSpillNear(level, at);
+                broadcastActionbar(Component.literal("A dropped dish broke!").withStyle(ChatFormatting.RED));
+            }
+        }
+    }
+
+    /** Accounts for a service item that was destroyed (dropped and broken, or carried out of the restaurant). */
+    private void loseServiceItem(ItemStack stack) {
+        if (ServiceItems.isPlatedDish(stack)) {
+            dishesLost++;
+            addPlateUse(ServiceItems.table(stack), -1); // the plate is gone for good
+        } else if (ServiceItems.isDirtyStack(stack)) {
+            platesLost += ServiceItems.plates(stack);
+        }
+    }
+
+    private void placeSpillNear(ServerLevel level, BlockPos around) {
+        AABB area = layout.diningArea();
+        for (int i = 0; i < 9; i++) {
+            BlockPos p = i == 0 ? around : around.offset(random.nextInt(3) - 1, 0, random.nextInt(3) - 1);
+            if (!level.hasChunkAt(p) || !level.getBlockState(p).isAir()) {
+                continue;
+            }
+            BlockPos below = p.below();
+            if (!level.getBlockState(below).isFaceSturdy(level, below, net.minecraft.core.Direction.UP)) {
+                continue;
+            }
+            if (area != null && !area.contains(p.getX() + 0.5, p.getY() + 0.5, p.getZ() + 0.5)) {
+                continue;
+            }
+            level.setBlock(p, ModBlocks.SPILL.get().defaultBlockState(), 3);
+            onMessCreated(p);
+            return;
+        }
+    }
+
+    /** Dishes cooked for a group that is gone (left, or seated elsewhere) are cleared from the pass. */
+    private void purgeStalePass() {
+        ServerLevel level = level();
+        for (BlockPos pos : layout.passCounters()) {
+            if (!level.hasChunkAt(pos) || !(level.getBlockEntity(pos) instanceof CounterBlockEntity c)
+                    || c.isEmpty() || !ServiceItems.isPlatedDish(c.item())) {
+                continue;
+            }
+            ItemStack dish = c.item();
+            TableRuntime t = table(ServiceItems.table(dish));
+            Item food = ServiceItems.food(dish);
+            boolean wanted = false;
+            if (t != null && t.group() != null && t.state() == TableState.DINING && food != null) {
+                for (Order o : t.group().orders()) {
+                    wanted |= !o.isFulfilled() && o.item() == food;
+                }
+            }
+            if (!wanted) {
+                c.take();
+                addPlateUse(ServiceItems.table(dish), -1);
+                kitchen.refundPlate();
+            }
+        }
+    }
+
+    /** Players that walk out of the restaurant with service items lose them (no hoarding). */
+    private void checkLeavers() {
+        AABB bounds = layout.bounds();
+        if (bounds == null) {
+            return;
+        }
+        AABB room = bounds.inflate(1.0);
+        for (ServerPlayer p : onlineParticipants()) {
+            if (room.contains(p.getX(), p.getY(), p.getZ()) || CarryRules.carried(p) == 0) {
+                continue;
+            }
+            net.minecraft.world.entity.player.Inventory inv = p.getInventory();
+            for (int i = 0; i < inv.getContainerSize(); i++) {
+                ItemStack st = inv.getItem(i);
+                if (ServiceItems.isServiceItem(st)) {
+                    loseServiceItem(st);
+                    inv.setItem(i, ItemStack.EMPTY);
+                }
+            }
+            p.displayClientMessage(Component.literal("You left the restaurant - the dishes you carried were lost.")
+                    .withStyle(ChatFormatting.RED), true);
+        }
+    }
+
+    // ------------------------------------------------------------------ tickets
+
+    /**
+     * Everything that currently has a patience timer, most urgent first: queued groups (SEAT_GROUP), tables ready to
+     * order (TAKE_ORDER), orders not rung in yet (RING_IN), outstanding food requests (FOOD) and dirty tables
+     * (CLEAN_TABLE).
+     */
+    public List<Ticket> activeTickets() {
+        long now = ticksElapsed;
+        List<Ticket> list = new ArrayList<>();
+        for (HostQueue.Entry e : hostQueue.entries()) {
+            CustomerGroup g = e.group();
+            list.add(new Ticket(g.id(), 0, Ticket.Kind.SEAT_GROUP, null, g.members().size(), g.queuedAtTick(),
+                    g.queuePatienceTicks()));
+        }
+        for (TableRuntime t : tables) {
+            CustomerGroup g = t.group();
+            switch (t.state()) {
+                case READY_TO_ORDER -> {
+                    if (g != null) {
+                        list.add(new Ticket(g.id(), t.number(), Ticket.Kind.TAKE_ORDER, null, 1,
+                                g.readyToOrderAtTick() < 0 ? now : g.readyToOrderAtTick(),
+                                GameTuning.ORDER_PATIENCE_TICKS));
+                    }
+                }
+                case DINING -> {
+                    if (g == null) {
+                        break;
+                    }
+                    if (g.hasOrdered() && !g.isRungIn()) {
+                        list.add(new Ticket(g.id(), t.number(), Ticket.Kind.RING_IN, null, 1,
+                                g.orderTakenAtTick() < 0 ? now : g.orderTakenAtTick(),
+                                GameTuning.RING_IN_PATIENCE_TICKS));
+                    }
+                    for (Order o : g.orders()) {
+                        if (!o.isFulfilled()) {
+                            list.add(new Ticket(o.id(), t.number(), Ticket.Kind.FOOD, o.item(), o.remaining(),
+                                    o.requestedAtTick(), GameTuning.ON_TIME_TICKS));
+                        }
+                    }
+                }
+                case DIRTY -> list.add(new Ticket(java.util.UUID.nameUUIDFromBytes(("clean" + t.number()).getBytes()),
+                        t.number(), Ticket.Kind.CLEAN_TABLE, null, Math.max(1, t.dishes().size()),
+                        t.dirtyAtTick() < 0 ? now : t.dirtyAtTick(), GameTuning.CLEAN_PATIENCE_TICKS));
+                default -> {
+                }
+            }
+        }
+        list.sort(java.util.Comparator.comparingInt(tk -> tk.remaining(now)));
+        return list;
+    }
+
+    public int queueLength() {
+        return hostQueue.size();
+    }
+
+    public int cleanPlates() {
+        return kitchen.cleanPlates();
+    }
+
+    public int groupsQueued() {
+        return groupsQueued;
+    }
+
+    public int groupsSeatedByHost() {
+        return groupsSeatedByHost;
+    }
+
+    public int groupsWalkedOut() {
+        return groupsWalkedOut;
+    }
+
+    public int slipsRungIn() {
+        return slipsRungIn;
+    }
+
+    public int deliveries() {
+        return deliveries;
+    }
+
+    public int platesBussed() {
+        return platesBussed;
+    }
+
+    public int platesLost() {
+        return platesLost;
+    }
+
+    public int dishesLost() {
+        return dishesLost;
     }
 
     private void processPendingBreaks() {
@@ -1188,6 +1940,9 @@ public class GameSession {
             }
             // each tracked mess is credited at most once: it is removed from the tracking map here
             boolean wasTracked = messes.remove(b.pos()) != null || b.tracked();
+            if (b.dishTable() > 0) {
+                bussDish(b);
+            }
             if (wasTracked) {
                 if (b.credit() && b.player() != null) {
                     leaderboard.addMessCleaned(b.player());
@@ -1196,6 +1951,27 @@ public class GameSession {
                     debug.onMessCleaned(b.pos(), b.player() != null);
                 }
             }
+        }
+    }
+
+    /** A dirty-dishes block was removed: the player holds a dirty plate stack now (self-test: straight to the wash). */
+    private void bussDish(PendingBreak b) {
+        TableRuntime t = table(b.dishTable());
+        if (t != null) {
+            t.dishPlates().remove(b.pos());
+        }
+        ServerPlayer p = b.player() == null ? null : server.getPlayerList().getPlayer(b.player());
+        if (b.player() == null) {
+            returnDirtyPlates(null, b.dishPlates(), ticksElapsed);
+        } else if (p != null) {
+            ItemStack stack = ServiceItems.dirtyStack(b.dishTable(), b.dishPlates());
+            if (!p.getInventory().add(stack)) {
+                p.drop(stack, false);
+            }
+            p.displayClientMessage(Component.literal("Dirty plates - carry them to the dish return!")
+                    .withStyle(ChatFormatting.AQUA), true);
+        } else {
+            returnDirtyPlates(null, b.dishPlates(), ticksElapsed);
         }
     }
 
@@ -1307,6 +2083,10 @@ public class GameSession {
 
     /** Removes everything this session spawned or caused. */
     public void cleanupWorld() {
+        for (ServerPlayer p : onlineParticipants()) {
+            CarryRules.clearServiceItems(p);
+        }
+        hostQueue.clear();
         for (CustomerGroup g : groups) {
             for (UUID m : g.members()) {
                 Entity e = level().getEntity(m);
@@ -1338,6 +2118,9 @@ public class GameSession {
         addCategory("Fastest usher", leaderboard.topUsher(3), "s avg", "%.1f");
         addCategory("Fastest food runner", leaderboard.topDelivery(3), "s avg", "%.1f");
         addCategory("Most tips per table", leaderboard.topTipsPerTable(3), " coins/table", "%.1f");
+        addCategory("Most dishes run", leaderboard.topDishesRun(3), "", "");
+        addCategory("Most tables seated", leaderboard.topTablesSeated(3), "", "");
+        addCategory("Most plates bussed", leaderboard.topPlatesBussed(3), "", "");
         ServerLevel level = level();
         LeaderboardSavedData data = LeaderboardSavedData.get(level);
         record Cat(String key, String label, List<Leaderboard.Entry> top, boolean higher) {
@@ -1346,7 +2129,11 @@ public class GameSession {
                 new Cat(Leaderboard.CAT_MESSES, "Most messes cleaned", leaderboard.topMessesCleaned(1), true),
                 new Cat(Leaderboard.CAT_USHER, "Fastest usher", leaderboard.topUsher(1), false),
                 new Cat(Leaderboard.CAT_DELIVERY, "Fastest food runner", leaderboard.topDelivery(1), false),
-                new Cat(Leaderboard.CAT_TIPS, "Most tips per table", leaderboard.topTipsPerTable(1), true))) {
+                new Cat(Leaderboard.CAT_TIPS, "Most tips per table", leaderboard.topTipsPerTable(1), true),
+                new Cat(Leaderboard.CAT_DISHES_RUN, "Most dishes run", leaderboard.topDishesRun(1), true),
+                new Cat(Leaderboard.CAT_TABLES_SEATED, "Most tables seated", leaderboard.topTablesSeated(1), true),
+                new Cat(Leaderboard.CAT_PLATES_BUSSED, "Most plates bussed", leaderboard.topPlatesBussed(1),
+                        true))) {
             if (!c.top().isEmpty()) {
                 Leaderboard.Entry e = c.top().get(0);
                 if (data.offer(c.key(), e.name(), e.value(), c.higher())) {
@@ -1393,6 +2180,8 @@ public class GameSession {
         }
         lines.add(sb.toString().trim());
         lines.add("Tables served " + tablesServedCount + ", missed " + missedTables);
+        lines.add("Queue " + hostQueue.size() + ", clean plates " + kitchen.cleanPlates() + ", cooking backlog "
+                + kitchen.pendingDishes() + ", deliveries " + deliveries + ", plates bussed " + platesBussed);
         return lines;
     }
 }

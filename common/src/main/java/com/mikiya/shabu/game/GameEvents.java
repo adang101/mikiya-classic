@@ -1,5 +1,6 @@
 package com.mikiya.shabu.game;
 
+import com.mikiya.shabu.block.HostStandBlock;
 import com.mikiya.shabu.block.IronHotPotBlock;
 import com.mikiya.shabu.block.ShabuTableBlock;
 import com.mikiya.shabu.entity.CustomerVillager;
@@ -25,6 +26,7 @@ public final class GameEvents {
 
     public static void init() {
         CustomerHooks.set(new HookListener());
+        CarryRules.init();
         TickEvent.SERVER_POST.register(server -> GameManager.get(server).tick());
         LifecycleEvent.SERVER_STARTED.register(server -> GameManager.get(server).onServerStarted());
         LifecycleEvent.SERVER_STOPPING.register(server -> GameManager.get(server).onServerStopping());
@@ -36,6 +38,8 @@ public final class GameEvents {
                 GameSession s = running(sp.level());
                 if (s != null && isTableBlock(sp.level(), pos) && ClickCooldown.tryAcquire(sp, "table_left", 12)) {
                     s.handleTableInteract(sp, pos, sp.getItemInHand(hand), true);
+                } else if (s != null && sp.level().getBlockState(pos).getBlock() instanceof HostStandBlock) {
+                    ServiceActions.onHostStandHit(sp);
                 }
             }
             return EventResult.pass();
@@ -46,6 +50,9 @@ public final class GameEvents {
             if (player != null && !level.isClientSide()) {
                 GameSession s = running(level);
                 if (s != null) {
+                    if (!s.allowBreak(player, pos, state)) {
+                        return EventResult.interruptFalse(); // hands full: the dishes stay on the table
+                    }
                     s.onBlockBreak(player, pos, state);
                 }
             }
@@ -56,6 +63,11 @@ public final class GameEvents {
     private static boolean isTableBlock(Level level, BlockPos pos) {
         var block = level.getBlockState(pos).getBlock();
         return block instanceof ShabuTableBlock || block instanceof IronHotPotBlock;
+    }
+
+    /** Plated dishes and food items (self-serve ones are delivered as is; kitchen-made ones get a hint). */
+    private static boolean isDeliverable(net.minecraft.world.item.ItemStack stack) {
+        return com.mikiya.shabu.item.ServiceItems.isPlatedDish(stack) || FoodMenu.isFood(stack.getItem());
     }
 
     @Nullable
@@ -70,16 +82,14 @@ public final class GameEvents {
     public static InteractionResult onTableUse(Level level, BlockPos pos, Player player, InteractionHand hand) {
         if (level.isClientSide) {
             // swallow the click client-side while holding food so the item is not eaten/used locally
-            return FoodMenu.isFood(player.getItemInHand(hand).getItem()) ? InteractionResult.SUCCESS
-                    : InteractionResult.PASS;
+            return isDeliverable(player.getItemInHand(hand)) ? InteractionResult.SUCCESS : InteractionResult.PASS;
         }
         GameSession s = running(level);
         if (s == null || !(player instanceof ServerPlayer sp)) {
             return InteractionResult.PASS;
         }
         var held = sp.getItemInHand(hand);
-        if (hand == InteractionHand.MAIN_HAND && !FoodMenu.isFood(held.getItem())
-                && FoodMenu.isFood(sp.getOffhandItem().getItem())) {
+        if (hand == InteractionHand.MAIN_HAND && !isDeliverable(held) && isDeliverable(sp.getOffhandItem())) {
             return InteractionResult.PASS; // let the offhand food be delivered instead (never both hands)
         }
         return s.handleTableInteract(sp, pos, held, false) ? InteractionResult.CONSUME : InteractionResult.PASS;

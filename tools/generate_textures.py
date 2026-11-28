@@ -444,6 +444,118 @@ def item_deed():
     return im
 
 
+# ---------------------------------------------------------------- v2 front-of-house blocks / items
+
+def host_stand():
+    im = solid((120, 24, 36), 21, 5)
+    im.border((236, 190, 40))
+    im.rect(3, 3, 12, 6, (250, 244, 230))
+    for x in range(4, 12, 2):
+        im.set(x, 4, (60, 40, 30))
+    im.rect(4, 9, 11, 12, (236, 190, 40))
+    im.rect(5, 10, 10, 11, (120, 24, 36))
+    return im
+
+
+def pos_terminal():
+    im = solid((40, 44, 52), 22, 4)
+    im.border((90, 96, 108))
+    im.rect(2, 2, 13, 8, (70, 200, 120))
+    im.rect(3, 3, 12, 7, (30, 90, 60))
+    for x in range(4, 12, 2):
+        im.set(x, 5, (160, 255, 190))
+    for y in (10, 12):
+        for x in range(3, 13, 3):
+            im.rect(x, y, x + 1, y, (200, 204, 212))
+    return im
+
+
+def counter_top(accent):
+    im = solid((232, 228, 220), 23, 3)
+    im.border(accent)
+    im.rect(2, 2, 13, 13, (244, 240, 232))
+    im.disc(7.5, 7.5, 3.2, (214, 218, 224))
+    im.disc(7.5, 7.5, 2.2, (246, 246, 250))
+    return im
+
+
+def counter_side(accent):
+    im = solid((60, 40, 32), 24, 4)
+    im.rect(0, 0, 15, 2, accent)
+    im.rect(0, 13, 15, 15, (30, 22, 20))
+    return im
+
+
+def dish_return():
+    im = solid((150, 156, 164), 25, 4)
+    im.border((90, 96, 106))
+    im.rect(2, 2, 13, 13, (120, 126, 136))
+    for k in range(3):
+        im.disc(5 + 3 * k, 7, 2.2, (210, 214, 220))
+        im.disc(5 + 3 * k, 7, 1.2, (150, 154, 160))
+    im.rect(3, 11, 12, 12, (70, 120, 200))
+    return im
+
+
+def tray_rack():
+    im = solid((110, 74, 44), 26, 5)
+    im.border((70, 46, 28))
+    for y in (3, 7, 11):
+        im.rect(2, y, 13, y + 1, (200, 204, 212))
+        im.rect(2, y + 1, 13, y + 1, (140, 144, 152))
+    return im
+
+
+def item_order_slip():
+    im = Img((0, 0, 0, 0))
+    im.rect(4, 1, 11, 14, (252, 250, 240, 255))
+    for x in range(4, 12):
+        im.set(x, 1, (210, 206, 190, 255))
+    for y in (3, 5, 7, 9):
+        im.rect(5, y, 10, y, (120, 110, 100, 255))
+    im.rect(5, 11, 7, 12, (200, 40, 50, 255))
+    return im
+
+
+def item_plated_dish():
+    im = Img((0, 0, 0, 0))
+    im.disc(7.5, 8.5, 7, (180, 186, 196, 255))
+    im.disc(7.5, 8.5, 6, (250, 250, 252, 255))
+    im.disc(7.5, 8.5, 4, (226, 232, 238, 255))
+    im.rect(5, 3, 10, 4, (240, 190, 60, 255))
+    return im
+
+
+def item_dirty_stack():
+    im = Img((0, 0, 0, 0))
+    for i, y in enumerate((11, 8, 5)):
+        im.rect(2, y, 13, y + 2, (214, 218, 224, 255))
+        im.rect(3, y + 1, 12, y + 1, (160, 164, 172, 255))
+    for x, y in ((5, 6), (9, 9), (7, 12), (11, 6)):
+        im.set(x, y, (120, 80, 40, 255))
+    return im
+
+
+def item_tray():
+    im = Img((0, 0, 0, 0))
+    im.rect(1, 6, 14, 12, (196, 200, 208, 255))
+    im.rect(2, 7, 13, 11, (226, 230, 236, 255))
+    im.rect(1, 6, 14, 6, (150, 154, 162, 255))
+    im.rect(5, 4, 10, 5, (110, 114, 124, 255))
+    return im
+
+
+def item_cake():
+    im = Img((0, 0, 0, 0))
+    im.rect(3, 8, 12, 13, (250, 224, 230, 255))
+    im.rect(3, 8, 12, 9, (255, 255, 250, 255))
+    im.rect(3, 13, 12, 13, (190, 120, 140, 255))
+    for x in (5, 8, 11):
+        im.rect(x, 4, x, 7, (240, 60, 70, 255))
+        im.set(x, 3, (255, 210, 60, 255))
+    return im
+
+
 def main():
     blocks = {
         "shabu_wall": shabu_wall(), "cherry_accent": cherry_accent(), "gold_trim": gold_trim(),
@@ -455,9 +567,12 @@ def main():
         "break_room_marker": marker((230, 190, 50), "break"),
         "time_clock": time_clock(), "spill": spill(), "mess_obstacle": mess_obstacle(),
         "dirty_dishes": dirty_dishes(),
+        "host_stand": host_stand(), "pos_terminal": pos_terminal(), "dish_return": dish_return(),
+        "tray_rack": tray_rack(),
+        "pass_counter_top": counter_top((236, 190, 40)), "pass_counter_side": counter_side((236, 190, 40)),
+        "service_counter_top": counter_top((70, 160, 230)), "service_counter_side": counter_side((70, 160, 230)),
     }
-    for kind in ("raw_beef", "raw_pork", "raw_chicken", "seafood", "fried_buns", "sushi", "soup",
-                 "utensils", "veggie_crate", "drink_crate"):
+    for kind in ("soup", "utensils", "veggie_crate", "drink_crate"):
         blocks["food_station_" + kind] = station_icon(kind)
     for name, im in blocks.items():
         im.save("block", name)
@@ -469,6 +584,8 @@ def main():
         "veggie_crate": item_crate((60, 170, 60), (230, 120, 30), (100, 200, 80)),
         "drink_crate": item_crate((60, 130, 220), (230, 200, 60), (200, 60, 60)),
         "mop": item_mop(), "restaurant_deed": item_deed(),
+        "order_slip": item_order_slip(), "plated_dish": item_plated_dish(),
+        "dirty_plate_stack": item_dirty_stack(), "serving_tray": item_tray(), "birthday_cake": item_cake(),
     }
     for name, im in items.items():
         im.save("item", name)

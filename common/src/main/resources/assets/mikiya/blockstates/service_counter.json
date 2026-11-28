@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "mikiya:block/service_counter"
+    }
+  }
+}

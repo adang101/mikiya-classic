@@ -17,6 +17,9 @@ public class TableRuntime {
     private long readyAtTick;
     private final List<BlockPos> dishes = new ArrayList<>();
     private boolean checkDishes;
+    private long dirtyAtTick = -1;
+    private int platesUsed;
+    private final java.util.Map<BlockPos, Integer> dishPlates = new java.util.HashMap<>();
     private String lastLabel = "";
     @Nullable
     private StateListener stateListener;
@@ -86,6 +89,29 @@ public class TableRuntime {
 
     public List<BlockPos> dishes() {
         return dishes;
+    }
+
+    /** Tick the table became DIRTY (-1 when it is not). */
+    public long dirtyAtTick() {
+        return dirtyAtTick;
+    }
+
+    public void setDirtyAtTick(long tick) {
+        this.dirtyAtTick = tick;
+    }
+
+    /** Plates the kitchen has used for the current/last group of this table. */
+    public int platesUsed() {
+        return platesUsed;
+    }
+
+    public void setPlatesUsed(int plates) {
+        this.platesUsed = plates;
+    }
+
+    /** Plates each dirty-dishes block of this table represents (returned when bussed). */
+    public java.util.Map<BlockPos, Integer> dishPlates() {
+        return dishPlates;
     }
 
     public boolean checkDishes() {

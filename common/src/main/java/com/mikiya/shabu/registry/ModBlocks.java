@@ -2,6 +2,11 @@ package com.mikiya.shabu.registry;
 
 import com.mikiya.shabu.MikiyaShabu;
 import com.mikiya.shabu.block.BarBlock;
+import com.mikiya.shabu.block.CounterBlock;
+import com.mikiya.shabu.block.DishReturnBlock;
+import com.mikiya.shabu.block.HostStandBlock;
+import com.mikiya.shabu.block.PosTerminalBlock;
+import com.mikiya.shabu.block.TrayRackBlock;
 import com.mikiya.shabu.block.DirtyDishesBlock;
 import com.mikiya.shabu.block.FoodStationBlock;
 import com.mikiya.shabu.block.IronHotPotBlock;
@@ -50,17 +55,24 @@ public final class ModBlocks {
     public static final RegistrySupplier<Block> SHABU_TABLE = register("shabu_table",
             () -> new ShabuTableBlock(decor(MapColor.WOOD, SoundType.WOOD)));
 
-    public static final RegistrySupplier<Block> FOOD_STATION_RAW_BEEF = station("raw_beef", ModItems.RAW_BEEF_PLATE);
-    public static final RegistrySupplier<Block> FOOD_STATION_RAW_PORK = station("raw_pork", ModItems.RAW_PORK_PLATE);
-    public static final RegistrySupplier<Block> FOOD_STATION_RAW_CHICKEN = station("raw_chicken", ModItems.RAW_CHICKEN_PLATE);
-    public static final RegistrySupplier<Block> FOOD_STATION_SEAFOOD = station("seafood", ModItems.SEAFOOD_PLATE);
-    public static final RegistrySupplier<Block> FOOD_STATION_FRIED_BUNS = station("fried_buns", ModItems.FRIED_BUNS);
-    public static final RegistrySupplier<Block> FOOD_STATION_SUSHI = station("sushi", ModItems.SUSHI_PLATE);
     public static final RegistrySupplier<Block> FOOD_STATION_SOUP = station("soup", ModItems.SOUP_REFILL);
     public static final RegistrySupplier<Block> FOOD_STATION_UTENSILS = station("utensils", ModItems.UTENSILS);
     public static final RegistrySupplier<Block> FOOD_STATION_VEGGIE_CRATE = station("veggie_crate", ModItems.VEGGIE_CRATE);
     public static final RegistrySupplier<Block> FOOD_STATION_DRINK_CRATE = station("drink_crate", ModItems.DRINK_CRATE);
 
+    // v2 front of house
+    public static final RegistrySupplier<Block> HOST_STAND = register("host_stand",
+            () -> new HostStandBlock(decor(MapColor.COLOR_RED, SoundType.WOOD)));
+    public static final RegistrySupplier<Block> POS_TERMINAL = register("pos_terminal",
+            () -> new PosTerminalBlock(decor(MapColor.COLOR_GRAY, SoundType.METAL)));
+    public static final RegistrySupplier<Block> PASS_COUNTER = register("pass_counter",
+            () -> new CounterBlock(true, decor(MapColor.GOLD, SoundType.WOOD)));
+    public static final RegistrySupplier<Block> SERVICE_COUNTER = register("service_counter",
+            () -> new CounterBlock(false, decor(MapColor.COLOR_LIGHT_BLUE, SoundType.WOOD)));
+    public static final RegistrySupplier<Block> DISH_RETURN = register("dish_return",
+            () -> new DishReturnBlock(decor(MapColor.METAL, SoundType.METAL)));
+    public static final RegistrySupplier<Block> TRAY_RACK = register("tray_rack",
+            () -> new TrayRackBlock(decor(MapColor.WOOD, SoundType.WOOD)));
     public static final RegistrySupplier<Block> VEGGIE_BAR = register("veggie_bar",
             () -> new BarBlock(BarBlock.Kind.VEGGIE, decor(MapColor.PLANT, SoundType.WOOD)));
     public static final RegistrySupplier<Block> DRINK_BAR = register("drink_bar",
