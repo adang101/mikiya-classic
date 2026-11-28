@@ -44,8 +44,27 @@ python3 tools/generate_data.py
 
 1. **Craft** the six building blocks (shabu wall, cherry accent, red seat, gold trim, white tile, iron hot pot) and combine them with paper into a **Restaurant Deed**.
 2. **Build:** right-click the deed on the ground, choose 25-45 tables and press *Build here* (ops can also use `/shabu build <tables>`).
-3. **Gather** all players in the **Employee Break Room** and right-click the **Time Clock**, then press *Start* (or run `/shabu start`). Everyone standing in the break room at that moment is a participant; the table count is fixed at build time.
-4. After a 3-2-1 countdown the 20-minute shift begins. A boss bar shows the time left and team tips; a sidebar shows tips per player.
+3. **Gather** all players in the **Employee Break Room** and right-click the **Time Clock**, pick a **shift** (Lunch, Dinner Rush, Weekend Madness; Dinner Rush is the default) and press *Start* (or run `/shabu start [lunch|dinner|weekend]`). Everyone standing in the break room at that moment is a participant; the table count is fixed at build time.
+4. After a 3-2-1 countdown the 20-minute shift begins. The HUD shows the clock, tips, combo, star progress, clean plates and queue length; a sidebar shows tips per player.
+
+### Shifts, combo, stars, events and the HUD
+
+| Shift | Arrivals | Patience | Events |
+|---|---|---|---|
+| **Lunch** | slow | x1.5 | none |
+| **Dinner Rush** | medium | x1.0 | 1-2 rush waves |
+| **Weekend Madness** | fast | x0.7 | 2-4 rush waves, VIP parties, birthdays, a health inspector, spill storms |
+
+* **HUD:** a **ticket rail** across the top shows the most urgent jobs (seat a party, take an order, ring it in, a food request, bus a table, plus event cards) as cards with a patience bar that goes green, yellow, red and shakes before it runs out. The top-right panel has the clock, team tips ("you" = your own share), the **combo**, the star progress bar with its three thresholds, clean plates and the queue length. Event banners appear in the middle of the screen. Every table label also shows a small patience bar (five segments) for its most urgent job and a status line ("Cooking..." while the NPC kitchen works on it, "On the pass!" when a dish is ready to be picked up).
+* **Combo:** every 3 consecutive on-time deliveries raise the team multiplier (x1, x2, x3, x4). A late food request, a party that walks out of the queue, bumping a customer that was not lost, or a missed event resets it ("Combo lost!"). When a group pays, its tip is multiplied by the current combo.
+* **Stars:** at the end of the shift the team tips are compared with thresholds that scale with tables, players and shift. You get 0-3 stars (a hidden 4th for a truly perfect shift), a big title, fireworks over the break room for 3 stars or more, and the best stars and score per shift are saved per world (`/shabu leaderboard`).
+* **Events** (announced with a banner and a sound):
+  * **Rush Hour:** 3-5 parties arrive within 20 seconds.
+  * **VIP:** a Diamond party with a gold "VIP" name tag, half the queue patience and a double tip.
+  * **Birthday:** a table asks for a **birthday cake** (the NPC kitchen needs 20 s); deliver it from the pass in time for a bonus, a melody and particles, or lose tips and your combo.
+  * **Health inspector:** an "Inspector" walks the dining hall for 60 s. Every mess within 6 blocks of him costs the team tips and upsets nearby tables; a clean pass earns a bonus.
+  * **Spill storm:** for 30 s every errand walk drops a mess twice as often (70 %).
+* **Chefs:** 2-4 NPC chefs (villagers in a chef coat) shuffle around the kitchen and smoke while there are dishes to cook.
 
 During the shift you are **front-of-house staff** (host, server, runner, busser); the kitchen is run by NPC chefs behind the pass:
 
@@ -66,7 +85,7 @@ At the end (or on `/shabu stop`) all customers and messes are removed and the re
 
 | Command | Purpose |
 |---|---|
-| `/shabu start [tables]` | Start a game (you must stand in the break room; `tables` is only validated, it is fixed at build time) |
+| `/shabu start [shift]` | Start a game (you must stand in the break room); `shift` is `lunch`, `dinner` or `weekend` (default: the one last chosen at the Time Clock, otherwise Dinner Rush) |
 | `/shabu stop` | End the game early (participants or ops) |
 | `/shabu restart` | Stop, clean up and start again with whoever is in the break room |
 | `/shabu status` | Running state, time left, table states, total tips |
@@ -74,11 +93,11 @@ At the end (or on `/shabu stop`) all customers and messes are removed and the re
 | `/shabu build <tables>` | Ops: build in front of you (player only) |
 | `/shabu build <tables> <pos> <facing>` | Ops, console usable: build with the front wall centre at `pos` (first air layer) extending towards `facing` (`north`/`south`/`east`/`west`) |
 | `/shabu demolish` | Ops: remove the restaurant |
-| `/shabu selftest [tables] [durationSeconds]` | Ops, console usable, developer tool (see below) |
+| `/shabu selftest [tables] [durationSeconds] [shift]` | Ops, console usable, developer tool (see below) |
 
 ## Developer: automated self-test
 
-`/shabu selftest [tables] [durationSeconds]` (op level 2, works from the server console) plays a shortened game with
+`/shabu selftest [tables] [durationSeconds] [shift]` (op level 2, works from the server console; `shift` = lunch / dinner / weekend, default dinner) plays a shortened game with
 **no players**: a bot host seats queued parties, confirms orders, rings them in, runs finished dishes from the pass to the tables, fulfils self-serve requests, seats lost customers and breaks messes / dirty dishes through
 the normal game code paths, and every step is logged with a `[selftest]` prefix. Use it to verify the game loop on a
 dev server without anybody online. Defaults: 25 tables, 300 s (stay time is scaled proportionally, 300 s game = 60 s
@@ -92,6 +111,7 @@ Steps on a dedicated dev server (accept the EULA yourself first):
    - The restaurant's chunks are force-loaded for the run so it keeps ticking with nobody online; they are released when it ends.
 3. Watch the log: `grep '\[selftest\]' logs/latest.log` (or `tail -f`). Automation delays: parties seated 5 s after they queued, orders confirmed 5 s after "Ready to order", rung in 3 s later, dishes picked off the pass 3 s after "Order up", self-serve requests fulfilled 10 s after they appear, lost customers seated after 20 s, messes broken after 15 s, dirty dishes after 10 s. A progress line is logged every 30 s.
 4. The run ends by itself after the duration (or earlier with `shabu stop`). The last line is
+   `[selftest] SHIFT shift=.. stars=.. totalTips=.. baseTipsNoCombo=.. comboMax=x.. thresholds=[..]`, `[selftest] EVENTS rushWaves=.. vips=.. birthdaysDelivered=.. inspections=.. storms=..` and
    `[selftest] FRONT-OF-HOUSE groupsQueued=.. groupsSeated=.. groupsWalkedOut=.. slipsRungIn=.. dishesCooked=.. plateStalls=.. deliveries=.. platesBussed=.. ...` followed by `[selftest] SUMMARY ... groupsQueued=.. seatedWalked=.. seatedUshered=.. seatedFallback=.. orders=.. requestsFilled=.. messesCreated=.. messesCleaned=.. tablesCycled=.. totalTips=.. exceptions=..`.
    A healthy run has `exceptions=0`, `seatedFallback=0`, `tablesCycled > 0` and `totalTips > 0`.
 5. Clean up with `shabu demolish` if you want the restaurant gone. If the server crashed during a run, release leftover forced chunks with `forceload remove all`.

@@ -355,7 +355,10 @@ public final class ShiftEvents {
             return false;
         }
         List<TableRuntime> candidates = new ArrayList<>(session.diningTables());
-        candidates.removeIf(t -> t.group() == null || t.group().orders().size() > 4);
+        // the party must stay long enough to cook (20 s) and deliver the cake, and must not be drowning in orders
+        long needed = GameTuning.COOK_TICKS_CAKE + 300;
+        candidates.removeIf(t -> t.group() == null || t.group().orders().size() > 4
+                || t.group().seatedAtTick() < 0 || t.group().seatedAtTick() + session.stayTicks() - now < needed);
         if (candidates.isEmpty()) {
             return false;
         }

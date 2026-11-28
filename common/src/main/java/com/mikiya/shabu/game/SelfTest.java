@@ -553,7 +553,9 @@ public final class SelfTest {
     private void autoCleanMesses(GameSession s, long now) {
         ServerLevel level = s.level();
         for (Map.Entry<BlockPos, Long> e : new ArrayList<>(s.messes().entrySet())) {
-            boolean nearInspector = s.events().nearInspector(e.getKey());
+            // half of the messes near the inspector are cleaned at once, the rest at the normal pace (so the
+            // inspector sometimes finds a mess and the penalty path is exercised too)
+            boolean nearInspector = s.events().nearInspector(e.getKey()) && (e.getKey().hashCode() & 1) == 0;
             if (now - e.getValue() >= (nearInspector ? 30 : MESS_DELAY)) {
                 breakMess(s, level, e.getKey());
             }
