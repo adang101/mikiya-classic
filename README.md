@@ -47,16 +47,20 @@ python3 tools/generate_data.py
 3. **Gather** all players in the **Employee Break Room** and right-click the **Time Clock**, then press *Start* (or run `/shabu start`). Everyone standing in the break room at that moment is a participant; the table count is fixed at build time.
 4. After a 3-2-1 countdown the 20-minute shift begins. A boss bar shows the time left and team tips; a sidebar shows tips per player.
 
-During the shift:
+During the shift you are **front-of-house staff** (host, server, runner, busser); the kitchen is run by NPC chefs behind the pass:
 
-- **Usher:** most customers walk to their table by themselves, but about one in four arrives *lost* (a tiny red marker on the robe). **Hit** a lost villager to make it follow you, then **hit or right-click an empty red seat** of its table. Hitting a customer that is *not* lost makes the table upset (lower tip).
-- **Order:** when the label says "Ready to order!", hit or right-click the table (or its pot). Pick the tier and soup the group wants (shown in the menu title and the paper icon) and press Confirm.
-- **Serve:** groups request dishes (label above the table). Pick the items up at the kitchen stations and **right-click the table with the matching item**. Faster deliveries keep satisfaction up; requests unfilled after 60 s hurt it. Right-click with an empty hand to see what a table still wants.
-- **Clean:** spills, obstacles and (after a group leaves) dirty dishes are mess blocks. **Break them** (a mop makes it instant). Break all dirty dishes to free the table for the next group.
-- **Restock:** customers visit the restroom, veggie bar and drink bar. Right-click a bar with the matching crate (from the kitchen) to restock +50; empty bars upset customers.
-- **Tips:** when a group leaves you earn `base x group size x satisfaction` coins (Silver 10 / Gold 15 / Diamond 25), split among the players who served the table (took the order, delivered food or ushered).
+1. **Host:** parties arrive and **queue at the Host Stand** by the entrance (they walk out when their patience runs out). Right-click (or hit) the **host stand**: pick a waiting party on the left, a free clean table with enough seats on the right, and press *Seat group*. The party walks to the table; about one in four members arrives *lost* (a tiny red marker on the robe): **hit** a lost villager to make it follow you, then **hit or right-click an empty red seat** of its table. Hitting a customer that is *not* lost makes the table upset.
+2. **Take the order:** when the label says "Ready to order!", hit or right-click the table (or its pot), pick the tier and soup the group wants and press Confirm. You get an **order slip** (named "Table N - Gold - Tom Yum"; it drops at your feet if your inventory is full).
+3. **Ring it in:** right-click a **POS terminal** with the slip. Until then the kitchen does nothing for that table and the group orders no food.
+4. **Kitchen and pass:** the NPC kitchen cooks each requested dish (a few seconds each, birthday cakes longer). Every dish needs a **clean plate** from the plate pool (6 x tables at the start); with none left the kitchen stalls ("NO CLEAN PLATES!"). Finished dishes appear as a **plated dish** on the **pass counters** along the kitchen window (bell sound + "Order up! Table N"). Right-click a pass counter to take a dish; the kitchen waits when every pass counter is full.
+5. **Run it:** right-click the **right table** (or its pot) with the plated dish. A wrong table keeps the dish and shows an error. **Soup refills and utensils** are self-serve: take them from the **side station** (food stations next to the pass) and deliver them as they are.
+6. **Bussing:** when a group leaves, its dirty dishes sit on the table. **Hit/break a dirty dishes block** to pick it up as a **dirty plate stack** (refused if your hands are full), then right-click the **dish return** with it. After a wash delay the plates return to the clean pool. The table is free again once its dishes are gone. A backlog of dirty tables starves the kitchen!
+7. **Hands are full:** you can carry **2** service items (plated dishes + dirty plate stacks, counted over the whole inventory), or **4** with a **serving tray** (from the **tray rack**, kept in the **offhand**; it slows you by 10 %). Use **service counters** (right-click with an item to put it down, empty hand to pick it up) to hand things off between teammates. Dropped dishes break after 10 s (a spill appears and the dish is lost), carrying dishes out of the restaurant destroys them, and everything is removed from your inventory when the game ends. (Dishes put into chests are harmless and simply left there.)
+8. **Clean:** spills, obstacles and dirty dishes are mess blocks. **Break them** (a mop makes it instant).
+9. **Restock:** customers visit the restroom, veggie bar and drink bar. Right-click a bar with the matching crate (from the side station) to restock +50; empty bars upset customers.
+10. **Tips:** when a group leaves you earn `base x group size x satisfaction` coins (Silver 10 / Gold 15 / Diamond 25), split among the players who served the table (seated it, took the order, rang it in, delivered food or ushered). Seating a party quickly, ringing orders in fast and on-time deliveries raise satisfaction.
 
-At the end (or on `/shabu stop`) all customers and messes are removed and the results are shown: most messes cleaned, fastest usher, fastest food runner, most tips per table, team tips. All-time records are saved per world.
+At the end (or on `/shabu stop`) all customers and messes are removed and the results are shown: most messes cleaned, fastest usher, fastest food runner, most tips per table, most dishes run, most tables seated, most plates bussed, team tips. All-time records are saved per world.
 
 ### Commands
 
@@ -75,7 +79,7 @@ At the end (or on `/shabu stop`) all customers and messes are removed and the re
 ## Developer: automated self-test
 
 `/shabu selftest [tables] [durationSeconds]` (op level 2, works from the server console) plays a shortened game with
-**no players**: a bot confirms orders, fulfils requests, seats lost customers and breaks messes / dirty dishes through
+**no players**: a bot host seats queued parties, confirms orders, rings them in, runs finished dishes from the pass to the tables, fulfils self-serve requests, seats lost customers and breaks messes / dirty dishes through
 the normal game code paths, and every step is logged with a `[selftest]` prefix. Use it to verify the game loop on a
 dev server without anybody online. Defaults: 25 tables, 300 s (stay time is scaled proportionally, 300 s game = 60 s
 stays). It is not available in normal play.
@@ -86,8 +90,8 @@ Steps on a dedicated dev server (accept the EULA yourself first):
 2. In the server console run `shabu selftest` (or e.g. `shabu selftest 25 120` for a 2 minute run).
    - If no restaurant exists it is built at world spawn + 40 blocks along +X (surface height), facing east, and the build time is logged. If one exists it is reused (`tables` is ignored). To build one yourself first: `shabu build 25 100 64 0 east`.
    - The restaurant's chunks are force-loaded for the run so it keeps ticking with nobody online; they are released when it ends.
-3. Watch the log: `grep '\[selftest\]' logs/latest.log` (or `tail -f`). Automation delays: orders confirmed 5 s after "Ready to order", requests fulfilled 10 s after they appear, lost customers seated after 20 s, messes broken after 15 s, dirty dishes after 10 s. A progress line is logged every 30 s.
+3. Watch the log: `grep '\[selftest\]' logs/latest.log` (or `tail -f`). Automation delays: parties seated 5 s after they queued, orders confirmed 5 s after "Ready to order", rung in 3 s later, dishes picked off the pass 3 s after "Order up", self-serve requests fulfilled 10 s after they appear, lost customers seated after 20 s, messes broken after 15 s, dirty dishes after 10 s. A progress line is logged every 30 s.
 4. The run ends by itself after the duration (or earlier with `shabu stop`). The last line is
-   `[selftest] SUMMARY ... groupsSpawned=.. seatedWalked=.. seatedUshered=.. seatedFallback=.. orders=.. requestsFilled=.. messesCreated=.. messesCleaned=.. tablesCycled=.. totalTips=.. exceptions=..`.
+   `[selftest] FRONT-OF-HOUSE groupsQueued=.. groupsSeated=.. groupsWalkedOut=.. slipsRungIn=.. dishesCooked=.. plateStalls=.. deliveries=.. platesBussed=.. ...` followed by `[selftest] SUMMARY ... groupsQueued=.. seatedWalked=.. seatedUshered=.. seatedFallback=.. orders=.. requestsFilled=.. messesCreated=.. messesCleaned=.. tablesCycled=.. totalTips=.. exceptions=..`.
    A healthy run has `exceptions=0`, `seatedFallback=0`, `tablesCycled > 0` and `totalTips > 0`.
 5. Clean up with `shabu demolish` if you want the restaurant gone. If the server crashed during a run, release leftover forced chunks with `forceload remove all`.
