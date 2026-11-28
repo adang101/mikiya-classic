@@ -1,7 +1,16 @@
 package com.mikiya.shabu.block;
 
 import net.minecraft.core.BlockPos;
+import com.mikiya.shabu.entity.CustomerEvents;
+import com.mikiya.shabu.entity.CustomerState;
+import com.mikiya.shabu.entity.CustomerVillager;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
@@ -47,5 +56,20 @@ public class RedSeatBlock extends Block {
             default -> BACK_NORTH_FACING;
         };
         return Shapes.or(BASE, back);
+    }
+
+    @Override
+    public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand,
+                                 BlockHitResult hit) {
+        if (level.isClientSide) {
+            // the escorted state is synced, so the client can swallow the click to avoid placing blocks
+            boolean escorting = !level.getEntitiesOfClass(CustomerVillager.class,
+                    player.getBoundingBox().inflate(24.0), v -> v.state() == CustomerState.ESCORTED).isEmpty();
+            return escorting ? InteractionResult.SUCCESS : InteractionResult.PASS;
+        }
+        if (player instanceof ServerPlayer sp && CustomerEvents.tryUsher(sp, pos)) {
+            return InteractionResult.CONSUME;
+        }
+        return InteractionResult.PASS;
     }
 }
