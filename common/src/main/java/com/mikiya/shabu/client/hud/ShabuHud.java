@@ -275,6 +275,8 @@ public final class ShabuHud {
             case FOOD -> 0x2E9E4F;
             case CLEAN_TABLE -> 0x6B7480;
             case EVENT -> 0xC8372D;
+            case CHECK -> 0xD4AF37;
+            case REFILL -> 0x2B9FD0;
         };
     }
 
@@ -286,6 +288,8 @@ public final class ShabuHud {
             case FOOD -> "FOOD";
             case CLEAN_TABLE -> "BUS";
             case EVENT -> "!";
+            case CHECK -> "CHECK";
+            case REFILL -> "REFILL";
         };
     }
 
