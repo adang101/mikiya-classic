@@ -24,6 +24,7 @@ public final class MikiyaShabu {
         ModBlockEntities.BLOCK_ENTITIES.register();
         ModEntities.ENTITIES.register();
         ModCreativeTab.TABS.register();
+        com.mikiya.shabu.registry.ModSounds.SOUNDS.register();
 
         EntityAttributeRegistry.register(ModEntities.CUSTOMER_VILLAGER, CustomerVillager::createAttributes);
         EntityAttributeRegistry.register(ModEntities.CHEF_VILLAGER, com.mikiya.shabu.entity.ChefVillager::createAttributes);

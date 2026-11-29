@@ -1,0 +1,245 @@
+{
+  "order_up": {
+    "sounds": [
+      "mikiya:order_up"
+    ],
+    "subtitle": "subtitles.mikiya.order_up"
+  },
+  "host_bell": {
+    "sounds": [
+      "mikiya:host_bell"
+    ],
+    "subtitle": "subtitles.mikiya.host_bell"
+  },
+  "ticket_new": {
+    "sounds": [
+      "mikiya:ticket_new"
+    ],
+    "subtitle": "subtitles.mikiya.ticket_new"
+  },
+  "ticket_warning": {
+    "sounds": [
+      "mikiya:ticket_warning"
+    ],
+    "subtitle": "subtitles.mikiya.ticket_warning"
+  },
+  "ticket_expired": {
+    "sounds": [
+      "mikiya:ticket_expired"
+    ],
+    "subtitle": "subtitles.mikiya.ticket_expired"
+  },
+  "pos_beep": {
+    "sounds": [
+      "mikiya:pos_beep"
+    ],
+    "subtitle": "subtitles.mikiya.pos_beep"
+  },
+  "seated": {
+    "sounds": [
+      "mikiya:seated"
+    ],
+    "subtitle": "subtitles.mikiya.seated"
+  },
+  "plate_pickup": {
+    "sounds": [
+      "mikiya:plate_pickup1",
+      "mikiya:plate_pickup2",
+      "mikiya:plate_pickup3"
+    ],
+    "subtitle": "subtitles.mikiya.plate_pickup"
+  },
+  "plate_putdown": {
+    "sounds": [
+      "mikiya:plate_putdown1",
+      "mikiya:plate_putdown2",
+      "mikiya:plate_putdown3"
+    ],
+    "subtitle": "subtitles.mikiya.plate_putdown"
+  },
+  "plate_break": {
+    "sounds": [
+      "mikiya:plate_break"
+    ],
+    "subtitle": "subtitles.mikiya.plate_break"
+  },
+  "dish_return": {
+    "sounds": [
+      "mikiya:dish_return"
+    ],
+    "subtitle": "subtitles.mikiya.dish_return"
+  },
+  "delivered": {
+    "sounds": [
+      "mikiya:delivered"
+    ],
+    "subtitle": "subtitles.mikiya.delivered"
+  },
+  "wrong": {
+    "sounds": [
+      "mikiya:wrong"
+    ],
+    "subtitle": "subtitles.mikiya.wrong"
+  },
+  "check_request": {
+    "sounds": [
+      "mikiya:check_request"
+    ],
+    "subtitle": "subtitles.mikiya.check_request"
+  },
+  "check_paid": {
+    "sounds": [
+      "mikiya:check_paid1",
+      "mikiya:check_paid2"
+    ],
+    "subtitle": "subtitles.mikiya.check_paid"
+  },
+  "tip": {
+    "sounds": [
+      "mikiya:tip1",
+      "mikiya:tip2"
+    ],
+    "subtitle": "subtitles.mikiya.tip"
+  },
+  "combo_up": {
+    "sounds": [
+      "mikiya:combo_up"
+    ],
+    "subtitle": "subtitles.mikiya.combo_up"
+  },
+  "combo_lost": {
+    "sounds": [
+      "mikiya:combo_lost"
+    ],
+    "subtitle": "subtitles.mikiya.combo_lost"
+  },
+  "spill": {
+    "sounds": [
+      "mikiya:spill"
+    ],
+    "subtitle": "subtitles.mikiya.spill"
+  },
+  "mess_cleaned": {
+    "sounds": [
+      "mikiya:mess_cleaned"
+    ],
+    "subtitle": "subtitles.mikiya.mess_cleaned"
+  },
+  "upset": {
+    "sounds": [
+      "mikiya:upset"
+    ],
+    "subtitle": "subtitles.mikiya.upset"
+  },
+  "walkout": {
+    "sounds": [
+      "mikiya:walkout"
+    ],
+    "subtitle": "subtitles.mikiya.walkout"
+  },
+  "lost_found": {
+    "sounds": [
+      "mikiya:lost_found"
+    ],
+    "subtitle": "subtitles.mikiya.lost_found"
+  },
+  "rush_hour": {
+    "sounds": [
+      "mikiya:rush_hour"
+    ],
+    "subtitle": "subtitles.mikiya.rush_hour"
+  },
+  "vip": {
+    "sounds": [
+      "mikiya:vip"
+    ],
+    "subtitle": "subtitles.mikiya.vip"
+  },
+  "birthday": {
+    "sounds": [
+      "mikiya:birthday"
+    ],
+    "subtitle": "subtitles.mikiya.birthday"
+  },
+  "inspector": {
+    "sounds": [
+      "mikiya:inspector"
+    ],
+    "subtitle": "subtitles.mikiya.inspector"
+  },
+  "spill_storm": {
+    "sounds": [
+      "mikiya:spill_storm"
+    ],
+    "subtitle": "subtitles.mikiya.spill_storm"
+  },
+  "countdown_tick": {
+    "sounds": [
+      "mikiya:countdown_tick"
+    ]
+  },
+  "shift_start": {
+    "sounds": [
+      "mikiya:shift_start"
+    ],
+    "subtitle": "subtitles.mikiya.shift_start"
+  },
+  "last_minute": {
+    "sounds": [
+      "mikiya:last_minute"
+    ],
+    "subtitle": "subtitles.mikiya.last_minute"
+  },
+  "final_countdown": {
+    "sounds": [
+      "mikiya:final_countdown"
+    ]
+  },
+  "shift_end": {
+    "sounds": [
+      "mikiya:shift_end"
+    ],
+    "subtitle": "subtitles.mikiya.shift_end"
+  },
+  "star_1": {
+    "sounds": [
+      "mikiya:star_1"
+    ],
+    "subtitle": "subtitles.mikiya.star_1"
+  },
+  "star_2": {
+    "sounds": [
+      "mikiya:star_2"
+    ],
+    "subtitle": "subtitles.mikiya.star_2"
+  },
+  "star_3": {
+    "sounds": [
+      "mikiya:star_3"
+    ],
+    "subtitle": "subtitles.mikiya.star_3"
+  },
+  "ui_click": {
+    "sounds": [
+      "mikiya:ui_click"
+    ]
+  },
+  "ui_error": {
+    "sounds": [
+      "mikiya:ui_error"
+    ]
+  },
+  "tension_pulse": {
+    "sounds": [
+      "mikiya:tension_pulse"
+    ]
+  },
+  "restaurant_ambience": {
+    "sounds": [
+      {
+        "name": "mikiya:restaurant_ambience",
+        "stream": true
+      }
+    ]
+  }
+}
