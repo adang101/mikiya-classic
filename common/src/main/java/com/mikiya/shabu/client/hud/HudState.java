@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -152,7 +151,6 @@ public final class HudState {
     public final long[] starPopAt = {-1000, -1000, -1000};
     private final boolean[] starReached = new boolean[3];
     private final Random random = new Random();
-    private long lastTicketSignature;
 
     public void tick() {
         clientTicks++;
@@ -327,14 +325,5 @@ public final class HudState {
             }
         }
         return n;
-    }
-
-    /** Leaving cards iterator helper for the renderer. */
-    public Iterator<Leaving> leavingIterator() {
-        return leaving.iterator();
-    }
-
-    public long ticketSignature() {
-        return lastTicketSignature;
     }
 }
