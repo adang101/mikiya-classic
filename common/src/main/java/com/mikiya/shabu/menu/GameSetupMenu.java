@@ -3,6 +3,9 @@ package com.mikiya.shabu.menu;
 import com.mikiya.shabu.game.GameManager;
 import com.mikiya.shabu.structure.RestaurantGenerator;
 import com.mikiya.shabu.structure.RestaurantService;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
@@ -63,8 +66,12 @@ public class GameSetupMenu extends ChestMenu {
                 Component.literal(mode == Mode.BUILD ? "Build Restaurant" : "Time Clock")));
     }
 
-    private static ItemStack icon(net.minecraft.world.item.Item item, String name) {
-        return MenuIcons.icon(item, name, false, "Click");
+    private static ItemStack icon(net.minecraft.world.item.Item item, String name, ChatFormatting color, String... lore) {
+        List<Component> lines = new ArrayList<>();
+        for (String l : lore) {
+            lines.add(MenuIcons.text(l, ChatFormatting.GRAY));
+        }
+        return MenuIcons.icon(item, MenuIcons.text(name, color, ChatFormatting.BOLD), false, lines);
     }
 
     @Nullable
@@ -80,47 +87,70 @@ public class GameSetupMenu extends ChestMenu {
     private ItemStack statusIcon() {
         var s = runningSession();
         if (s == null) {
-            return icon(Items.CLOCK, "No game running");
+            return icon(Items.CLOCK, "No game running", ChatFormatting.GRAY, "Pick a shift and press Start");
         }
         if (s.isCountdown()) {
-            return icon(Items.CLOCK, "Starting...");
+            return icon(Items.CLOCK, "Starting...", ChatFormatting.YELLOW, "Get to your stations!");
         }
         int sec = s.ticksRemaining() / 20;
-        return icon(Items.CLOCK, String.format("%02d:%02d left - tips %d", sec / 60, sec % 60, s.totalTips()));
+        return icon(Items.CLOCK, String.format("%02d:%02d left", sec / 60, sec % 60),
+                sec <= 60 ? ChatFormatting.RED : ChatFormatting.GREEN,
+                "Team tips: " + s.totalTips() + " coins", s.shift().displayName + " shift");
     }
 
-    private ItemStack shiftIcon(com.mikiya.shabu.game.ShiftType type, net.minecraft.world.item.Item item, String lore) {
+    private ItemStack shiftIcon(com.mikiya.shabu.game.ShiftType type, net.minecraft.world.item.Item item,
+                                ChatFormatting color, String difficulty, String... info) {
         boolean selected = type == shift;
-        return MenuIcons.icon(item, (selected ? "> " : "") + type.displayName + " shift", selected, lore,
-                selected ? "Selected - press Start" : "Click to select");
+        List<Component> lore = new ArrayList<>();
+        lore.add(MenuIcons.text(difficulty, color));
+        for (String l : info) {
+            lore.add(MenuIcons.text(l, ChatFormatting.GRAY));
+        }
+        lore.add(selected ? MenuIcons.text("\u2714 Selected \u2014 press Start", ChatFormatting.GREEN)
+                : MenuIcons.text("Click to select", ChatFormatting.DARK_GRAY));
+        return MenuIcons.icon(item, MenuIcons.text((selected ? "\u25b6 " : "") + type.displayName + " shift", color,
+                ChatFormatting.BOLD), selected, lore);
     }
 
     private void refresh() {
-        container.clearContent();
+        MenuIcons.fillBackground(container);
         if (mode == Mode.BUILD) {
-            container.setItem(MINUS5, icon(Items.RED_DYE, "-5 tables"));
-            container.setItem(MINUS1, icon(Items.ORANGE_DYE, "-1 table"));
-            ItemStack count = icon(Items.PAPER, tables + " tables");
+            container.setItem(MINUS5, icon(Items.RED_DYE, "-5 tables", ChatFormatting.RED));
+            container.setItem(MINUS1, icon(Items.ORANGE_DYE, "-1 table", ChatFormatting.GOLD));
+            ItemStack count = icon(Items.PAPER, tables + " tables", ChatFormatting.YELLOW,
+                    "More tables = a bigger dining hall,", "bigger star targets and more chefs.",
+                    "Allowed: " + RestaurantGenerator.clampTables(0) + " to " + RestaurantGenerator.clampTables(1000));
             count.setCount(Math.max(1, Math.min(64, tables)));
             container.setItem(COUNT, count);
-            container.setItem(PLUS1, icon(Items.GREEN_DYE, "+1 table"));
-            container.setItem(PLUS5, icon(Items.LIME_DYE, "+5 tables"));
-            container.setItem(ACTION_B, icon(Items.LIME_CONCRETE, "Build here"));
+            container.setItem(PLUS1, icon(Items.GREEN_DYE, "+1 table", ChatFormatting.GREEN));
+            container.setItem(PLUS5, icon(Items.LIME_DYE, "+5 tables", ChatFormatting.GREEN));
+            container.setItem(ACTION_B, MenuIcons.icon(Items.LIME_CONCRETE,
+                    MenuIcons.text("\u2714 Build here", ChatFormatting.GREEN, ChatFormatting.BOLD), true,
+                    List.of(MenuIcons.text("Builds a " + tables + " table restaurant", ChatFormatting.GRAY),
+                            MenuIcons.text("in front of you.", ChatFormatting.GRAY))));
         } else {
             boolean running = running();
             container.setItem(STATUS, statusIcon());
             if (!running) {
                 container.setItem(SHIFT_LUNCH, shiftIcon(com.mikiya.shabu.game.ShiftType.LUNCH, Items.BREAD,
-                        "Relaxed: slow arrivals, long patience, no events"));
+                        ChatFormatting.GREEN, "Relaxed", "Slow arrivals, long patience", "No special events"));
                 container.setItem(SHIFT_DINNER, shiftIcon(com.mikiya.shabu.game.ShiftType.DINNER_RUSH,
-                        Items.COOKED_BEEF, "Normal: steady arrivals, 1-2 rush waves"));
+                        Items.COOKED_BEEF, ChatFormatting.GOLD, "Normal", "Steady arrivals", "1-2 rush waves"));
                 container.setItem(SHIFT_WEEKEND, shiftIcon(com.mikiya.shabu.game.ShiftType.WEEKEND_MADNESS,
-                        Items.FIREWORK_ROCKET, "Hard: fast, short patience, VIPs, birthday, inspector, spill storms"));
-                container.setItem(ACTION_A, icon(Items.LIME_CONCRETE, "Start (everyone in the break room plays)"));
+                        Items.FIREWORK_ROCKET, ChatFormatting.RED, "Hard", "Fast arrivals, short patience",
+                        "VIPs, birthdays, inspector, spill storms"));
+                container.setItem(ACTION_A, MenuIcons.icon(Items.LIME_CONCRETE,
+                        MenuIcons.text("\u25b6 START SHIFT", ChatFormatting.GREEN, ChatFormatting.BOLD), true,
+                        List.of(MenuIcons.text("Everyone standing in the", ChatFormatting.GRAY),
+                                MenuIcons.text("break room plays.", ChatFormatting.GRAY),
+                                MenuIcons.text(shift.displayName + " shift", ChatFormatting.WHITE))));
             }
-            container.setItem(ACTION_B, icon(Items.RED_CONCRETE, "End early"));
-            container.setItem(ACTION_C, icon(Items.YELLOW_CONCRETE, "Restart"));
-            container.setItem(LEADERBOARD, icon(Items.GOLD_INGOT, "Leaderboard (prints to chat)"));
+            container.setItem(ACTION_B, icon(Items.RED_CONCRETE, "End early", ChatFormatting.RED,
+                    "Stops the running game", "and shows the results."));
+            container.setItem(ACTION_C, icon(Items.YELLOW_CONCRETE, "Restart", ChatFormatting.YELLOW,
+                    "Stop, clean up and start again."));
+            container.setItem(LEADERBOARD, icon(Items.GOLD_INGOT, "Leaderboard", ChatFormatting.GOLD,
+                    "Prints the records to chat."));
         }
     }
 
@@ -133,11 +163,12 @@ public class GameSetupMenu extends ChestMenu {
             }
             if (mode == Mode.BUILD) {
                 switch (slotId) {
-                    case MINUS5 -> tables = RestaurantGenerator.clampTables(tables - 5);
-                    case MINUS1 -> tables = RestaurantGenerator.clampTables(tables - 1);
-                    case PLUS1 -> tables = RestaurantGenerator.clampTables(tables + 1);
-                    case PLUS5 -> tables = RestaurantGenerator.clampTables(tables + 5);
+                    case MINUS5 -> { tables = RestaurantGenerator.clampTables(tables - 5); MenuIcons.click(player); }
+                    case MINUS1 -> { tables = RestaurantGenerator.clampTables(tables - 1); MenuIcons.click(player); }
+                    case PLUS1 -> { tables = RestaurantGenerator.clampTables(tables + 1); MenuIcons.click(player); }
+                    case PLUS5 -> { tables = RestaurantGenerator.clampTables(tables + 5); MenuIcons.click(player); }
                     case ACTION_B -> {
+                        MenuIcons.confirm(player);
                         if (player instanceof ServerPlayer sp) {
                             sp.closeContainer();
                             String error = RestaurantService.build(sp, tables, true);
@@ -153,6 +184,7 @@ public class GameSetupMenu extends ChestMenu {
             } else if (player instanceof ServerPlayer sp && sp.getServer() != null) {
                 GameManager manager = GameManager.get(sp.getServer());
                 if (slotId == LEADERBOARD) {
+                    MenuIcons.click(player);
                     sp.closeContainer();
                     for (Component line : manager.leaderboardLines(sp.getServer())) {
                         sp.sendSystemMessage(line);
@@ -161,19 +193,23 @@ public class GameSetupMenu extends ChestMenu {
                 }
                 if (!manager.isRunning() && (slotId == SHIFT_LUNCH || slotId == SHIFT_DINNER
                         || slotId == SHIFT_WEEKEND)) {
+                    MenuIcons.select(player);
                     shift = slotId == SHIFT_LUNCH ? com.mikiya.shabu.game.ShiftType.LUNCH
                             : slotId == SHIFT_DINNER ? com.mikiya.shabu.game.ShiftType.DINNER_RUSH
                             : com.mikiya.shabu.game.ShiftType.WEEKEND_MADNESS;
                     manager.setSelectedShift(shift);
                 } else if (slotId == ACTION_A && !manager.isRunning()) {
+                    MenuIcons.confirm(player);
                     sp.closeContainer();
                     manager.startGame(sp, shift);
                     return;
                 } else if (slotId == ACTION_B) {
+                    MenuIcons.click(player);
                     sp.closeContainer();
                     manager.stopGame(sp);
                     return;
                 } else if (slotId == ACTION_C) {
+                    MenuIcons.click(player);
                     sp.closeContainer();
                     manager.restartGame(sp);
                     return;
