@@ -1,0 +1,10 @@
+build/
+.gradle/
+run/
+*.iml
+.idea/
+out/
+*.ipr
+*.iws
+.vscode/
+.claude/worktrees/

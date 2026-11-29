@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "mikiya",
+  "version": "${version}",
+  "name": "Mikiya Classic: Shabu Rush",
+  "description": "An Overcooked-style 20-minute co-op shabu restaurant mini-game.",
+  "authors": ["Mikiya"],
+  "license": "MIT",
+  "environment": "*",
+  "icon": "assets/mikiya/textures/icon.png",
+  "entrypoints": {
+    "main": ["com.mikiya.shabu.fabric.MikiyaShabuFabric"],
+    "client": ["com.mikiya.shabu.fabric.MikiyaShabuFabricClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "minecraft": "~1.20.1",
+    "java": ">=17",
+    "fabric-api": "*",
+    "architectury": ">=9.2.0"
+  }
+}
