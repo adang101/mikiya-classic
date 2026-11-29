@@ -137,7 +137,15 @@ def main():
     for i in ITEMS:
         lang[f"item.{MOD}.{i}"] = item_names[i]
     lang[f"entity.{MOD}.customer_villager"] = "Customer"
+    lang[f"entity.{MOD}.chef_villager"] = "Chef"
     lang[f"entity.{MOD}.seat"] = "Seat"
+    # subtitles of the custom sounds (event table lives in generate_sounds.py)
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from generate_sounds import EVENTS
+    for ev, (_files, subtitle, _stream) in EVENTS.items():
+        if subtitle:
+            lang[f"subtitles.{MOD}.{ev}"] = subtitle
     w(f"{A}/lang/en_us.json", lang)
 
     # ---- loot tables

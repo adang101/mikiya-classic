@@ -417,6 +417,7 @@ public class GameSession {
         if (countdown == 0) {
             title(Component.literal("GO!").withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD),
                     Component.literal(shift.displayName + " - seat guests, take orders, serve food!"), 0, 30, 10);
+            ShabuNetwork.sendTableMap(this);
         }
         if (countdown % 20 == 0) {
             syncPlayers();
@@ -2412,6 +2413,7 @@ public class GameSession {
         for (ServerPlayer p : onlineParticipants()) {
             ShabuNetwork.sendClear(p);
         }
+        sendResultsToParticipants();
     }
 
     /** "★★★": earned stars gold, empty stars gray, a hidden 4th star in light purple. */
@@ -2588,5 +2590,15 @@ public class GameSession {
         lines.add("Queue " + hostQueue.size() + ", clean plates " + kitchen.cleanPlates() + ", cooking backlog "
                 + kitchen.pendingDishes() + ", deliveries " + deliveries + ", plates bussed " + platesBussed);
         return lines;
+    }
+
+    /** v3 UI: sends the end-of-shift results screen data to the online participants (read-only use of this session). */
+    public void sendResultsToParticipants() {
+        try {
+            com.mikiya.shabu.net.ShiftResultsBuilder.send(onlineParticipants(),
+                    com.mikiya.shabu.net.ShiftResultsBuilder.build(this, maxComboMultiplier, new ArrayList<>(participants)));
+        } catch (RuntimeException e) {
+            noteException(e);
+        }
     }
 }

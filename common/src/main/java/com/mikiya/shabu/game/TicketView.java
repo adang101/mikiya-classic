@@ -6,7 +6,7 @@ import org.jetbrains.annotations.Nullable;
 
 /** Immutable, network-serialisable snapshot of one ticket shown on the HUD ticket rail. */
 public final class TicketView {
-    public enum TicketKind { SEAT_GROUP, TAKE_ORDER, RING_IN, FOOD, CLEAN_TABLE, EVENT }
+    public enum TicketKind { SEAT_GROUP, TAKE_ORDER, RING_IN, FOOD, CLEAN_TABLE, EVENT, CHECK, REFILL }
 
     public static final int FLAG_VIP = 1;
     public static final int FLAG_BIRTHDAY = 2;
