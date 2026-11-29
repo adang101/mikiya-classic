@@ -20,6 +20,10 @@ public final class ShabuNetwork {
     public static final ResourceLocation SHIFT_STATUS = new ResourceLocation(MikiyaShabu.MOD_ID, "shift_status");
     public static final ResourceLocation EVENT_BANNER = new ResourceLocation(MikiyaShabu.MOD_ID, "event_banner");
     public static final ResourceLocation CLEAR = new ResourceLocation(MikiyaShabu.MOD_ID, "clear");
+    /** v3: static restaurant map (table positions, stations, bounds), sent once per shift. */
+    public static final ResourceLocation TABLE_MAP = new ResourceLocation(MikiyaShabu.MOD_ID, "table_map");
+    /** v3: end-of-shift results screen data. */
+    public static final ResourceLocation SHIFT_RESULTS = new ResourceLocation(MikiyaShabu.MOD_ID, "shift_results");
 
     /** Cap on tickets per packet. */
     public static final int MAX_TICKETS = 32;
@@ -45,7 +49,60 @@ public final class ShabuNetwork {
         NetworkManager.sendToPlayer(player, TICKET_RAIL, b);
     }
 
+    /** The map of the running game and the players that already received it (rejoiners get it with the next status). */
+    private static TableMapData currentMap;
+    private static final java.util.Set<java.util.UUID> MAP_SENT = new java.util.HashSet<>();
+    private static final java.util.Map<com.mikiya.shabu.game.GameSession, Integer> PREVIOUS_BEST =
+            new java.util.WeakHashMap<>();
+
+    /**
+     * Called once when the shift starts ("GO"): builds the table map for the session, remembers the previous best
+     * star rating (for the results screen) and sends the map to every online participant.
+     */
+    public static void sendTableMap(com.mikiya.shabu.game.GameSession session) {
+        currentMap = TableMapData.of(session.layout());
+        MAP_SENT.clear();
+        java.util.List<ServerPlayer> online = session.onlineParticipants();
+        if (!online.isEmpty()) {
+            try {
+                var data = com.mikiya.shabu.game.LeaderboardSavedData.get(online.get(0).serverLevel());
+                Double prev = data.getRecord(com.mikiya.shabu.game.Leaderboard.CAT_BEST_STARS
+                        + session.shift().name().toLowerCase(java.util.Locale.ROOT));
+                PREVIOUS_BEST.put(session, prev == null ? -1 : (int) Math.round(prev));
+            } catch (RuntimeException ignored) {
+                PREVIOUS_BEST.put(session, -1);
+            }
+        }
+        for (ServerPlayer p : online) {
+            sendMapTo(p);
+        }
+    }
+
+    private static void sendMapTo(ServerPlayer player) {
+        if (currentMap == null) {
+            return;
+        }
+        FriendlyByteBuf b = buf();
+        currentMap.write(b);
+        NetworkManager.sendToPlayer(player, TABLE_MAP, b);
+        MAP_SENT.add(player.getUUID());
+    }
+
+    /** Previous best stars of the session's shift recorded at its start (-1 = none). */
+    public static int previousBestStars(com.mikiya.shabu.game.GameSession session) {
+        return PREVIOUS_BEST.getOrDefault(session, -1);
+    }
+
+    public static void sendResults(ServerPlayer player, ShiftResultsData data) {
+        FriendlyByteBuf b = buf();
+        data.write(b);
+        NetworkManager.sendToPlayer(player, SHIFT_RESULTS, b);
+    }
+
     public static void sendStatus(ServerPlayer player, ShiftStatusData data) {
+        if (currentMap != null && !MAP_SENT.contains(player.getUUID())) {
+            sendMapTo(player);
+        }
         FriendlyByteBuf b = buf();
         data.write(b);
         NetworkManager.sendToPlayer(player, SHIFT_STATUS, b);
@@ -61,6 +118,10 @@ public final class ShabuNetwork {
     }
 
     public static void sendClear(ServerPlayer player) {
+        MAP_SENT.remove(player.getUUID());
+        if (MAP_SENT.isEmpty()) {
+            currentMap = null;
+        }
         NetworkManager.sendToPlayer(player, CLEAR, buf());
     }
 
